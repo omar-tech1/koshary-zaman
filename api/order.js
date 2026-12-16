@@ -17,6 +17,12 @@
  * Optional second channel, used only if the WhatsApp send fails:
  *   TG_BOT_TOKEN, TG_CHAT_ID
  *
+ * Supabase (optional but recommended):
+ *   SUPABASE_URL           https://xxxx.supabase.co
+ *   SUPABASE_SERVICE_KEY   service_role key — server only, never in the browser
+ * When set, the order is saved (orders + order_items), prices are taken from the
+ * database instead of the browser, and the customer gets a short order number.
+ *
  * Every order is also written to the function log as one JSON line (kz_order),
  * so a failed send is never a lost order.
  */
@@ -27,6 +33,92 @@ const TRANSPORT = String(process.env.WA_TRANSPORT || "callmebot").toLowerCase();
 const WA_TIMEOUT_MS = 6000;
 const TG_TIMEOUT_MS = 3500;
 const MAX_BODY = 16 * 1024;
+
+/* ---- Supabase: السعر الحقيقي وسجل الطلبات ---- */
+const SB_URL = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
+const SB_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+
+async function sb(p, init) {
+  init = init || {};
+  const headers = Object.assign(
+    { apikey: SB_KEY, authorization: "Bearer " + SB_KEY, "content-type": "application/json" },
+    init.headers || {}
+  );
+  const r = await fetch(SB_URL + p, { method: init.method || "GET", headers, body: init.body });
+  const text = await r.text();
+  if (!r.ok) throw new Error("supabase " + r.status + " " + String(text).slice(0, 160));
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+/* السعر والاسم بيتقروا من الداتابيز، مش من المتصفح. */
+async function reprice(order) {
+  if (!SB_URL || !SB_KEY) return { lines: order.lines, total: order.total, source: "client" };
+  const ids = order.lines.map((l) => l.id).filter(Boolean);
+  if (!ids.length) return { lines: order.lines, total: order.total, source: "client" };
+  const rows = await sb(
+    "/rest/v1/menu_items?select=id,name,price,available&id=in.(" + ids.map(encodeURIComponent).join(",") + ")"
+  );
+  const byId = new Map((rows || []).map((r) => [r.id, r]));
+  const off = [];
+  const lines = order.lines.map((l) => {
+    const r = l.id ? byId.get(l.id) : null;
+    if (!r) return l; // مش موجود في الداتابيز: نسيب اللي العميل بعته بدل ما نضيع الطلب
+    if (r.available === false) {
+      off.push(r.name);
+      return l;
+    }
+    const price = r.price == null ? l.price : Number(r.price);
+    return { id: l.id, name: r.name, qty: l.qty, price, lineTotal: price * l.qty };
+  });
+  if (off.length) return { unavailable: off };
+  return { lines, total: lines.reduce((s, l) => s + l.lineTotal, 0), source: "db" };
+}
+
+/* سجل الطلب — لو فشل، الطلب لسه بيوصل واتساب/تليجرام وبيتكتب في اللوج. */
+async function saveOrder(order, id, deliveredVia) {
+  if (!SB_URL || !SB_KEY) return null;
+  const row = {
+    ref: id,
+    customer_name: order.name,
+    phone: order.phone,
+    mode: order.mode,
+    branch: order.branch || null,
+    address: order.address || null,
+    notes: order.notes || null,
+    subtotal: order.total,
+    delivered_via: deliveredVia || null,
+    raw: { lines: order.lines, at: stamp() },
+  };
+  const saved = await sb("/rest/v1/orders?select=id", {
+    method: "POST",
+    body: JSON.stringify(row),
+    headers: { prefer: "return=representation" },
+  });
+  const orderId = saved && saved[0] && saved[0].id;
+  if (!orderId) return null;
+  try {
+    await sb("/rest/v1/order_items", {
+      method: "POST",
+      body: JSON.stringify(
+        order.lines.map((l) => ({
+          order_id: orderId,
+          item_id: l.id || null,
+          name: l.name,
+          price: l.price,
+          qty: l.qty,
+        }))
+      ),
+    });
+  } catch (e) {
+    // الطلب نفسه محفوظ؛ سطور الأصناف بس هي اللي فشلت
+    console.log(JSON.stringify({ kz_order_items_failed: String((e && e.message) || e) }));
+  }
+  return orderId;
+}
 
 const hits = new Map();
 
@@ -59,8 +151,11 @@ function stamp() {
   }
 }
 
+const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function ref() {
-  return Math.random().toString(36).slice(2, 6).toUpperCase();
+  let s = "";
+  for (let i = 0; i < 5; i++) s += REF_ALPHABET[Math.floor(Math.random() * REF_ALPHABET.length)];
+  return "KZ-" + s;
 }
 
 function money(n) {
@@ -95,7 +190,7 @@ function normalise(raw) {
     if (!Number.isFinite(price) || price < 0 || price > 5000) continue;
     const lineTotal = qty * price;
     total += lineTotal;
-    lines.push({ name: itemName, qty, price, lineTotal });
+    lines.push({ id: clean(it && it.id, 40) || null, name: itemName, qty, price, lineTotal });
   }
   if (!lines.length) errs.push("items");
 
@@ -320,6 +415,20 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  let priced;
+  try {
+    priced = await reprice(order);
+  } catch (e) {
+    priced = { lines: order.lines, total: order.total, source: "client" };
+    console.log(JSON.stringify({ kz_reprice_failed: String((e && e.message) || e) }));
+  }
+  if (priced.unavailable && priced.unavailable.length) {
+    res.status(409).json({ ok: false, error: "item_unavailable", items: priced.unavailable });
+    return;
+  }
+  order.lines = priced.lines;
+  order.total = priced.total;
+
   const id = ref();
   const text = buildText(order, id);
 
@@ -343,6 +452,14 @@ module.exports = async function handler(req, res) {
 
   const delivered = primary.ok || Boolean(fallback && fallback.ok);
 
+  let orderId = null;
+  let saveError = null;
+  try {
+    orderId = await saveOrder(order, id, primary.ok ? primary.channel : fallback && fallback.ok ? fallback.channel : null);
+  } catch (e) {
+    saveError = String((e && e.message) || e);
+  }
+
   // One durable line per order: the order itself plus how delivery went.
   console.log(
     JSON.stringify({
@@ -357,6 +474,8 @@ module.exports = async function handler(req, res) {
         notes: order.notes,
         items: order.lines,
         total: order.total,
+        order_id: orderId,
+        save_error: saveError,
       },
       delivery: { primary, fallback, delivered },
     })
@@ -365,6 +484,8 @@ module.exports = async function handler(req, res) {
   res.status(delivered ? 200 : 502).json({
     ok: delivered,
     id,
+    ref: id,
+    order_id: orderId,
     via: primary.ok ? primary.channel : fallback && fallback.ok ? fallback.channel : null,
   });
 };
