@@ -24,7 +24,8 @@
 const HOTLINE = process.env.KZ_HOTLINE || "15419";
 const WA_TO = String(process.env.WA_TO || "").replace(/[^\d]/g, "");
 const TRANSPORT = String(process.env.WA_TRANSPORT || "callmebot").toLowerCase();
-const TIMEOUT_MS = 9000;
+const WA_TIMEOUT_MS = 6000;
+const TG_TIMEOUT_MS = 3500;
 const MAX_BODY = 16 * 1024;
 
 const hits = new Map();
@@ -124,9 +125,9 @@ function buildText(o, id) {
   return out.join("\n");
 }
 
-async function withTimeout(url, init) {
+async function withTimeout(url, init, ms) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), ms || WA_TIMEOUT_MS);
   try {
     const res = await fetch(url, { ...init, signal: ctl.signal });
     const text = await res.text();
@@ -224,15 +225,45 @@ async function sendWhatsApp(text) {
   return { ok: false, channel: "whatsapp", reason: `unknown WA_TRANSPORT "${TRANSPORT}"` };
 }
 
+let cachedChatId = "";
+
+async function telegramChatId() {
+  if (cachedChatId) return cachedChatId;
+  const fromEnv = String(process.env.TG_CHAT_ID || "").trim();
+  if (fromEnv) {
+    cachedChatId = fromEnv;
+    return cachedChatId;
+  }
+  // No chat id configured: take it from whoever last messaged the bot.
+  const token = process.env.TG_BOT_TOKEN;
+  if (!token) return "";
+  const r = await withTimeout(`https://api.telegram.org/bot${token}/getUpdates?limit=20`, { method: "GET" }, TG_TIMEOUT_MS);
+  try {
+    const j = JSON.parse(r.text);
+    const ups = Array.isArray(j.result) ? j.result : [];
+    for (let i = ups.length - 1; i >= 0; i--) {
+      const m = ups[i].message || ups[i].edited_message || ups[i].channel_post;
+      if (m && m.chat && m.chat.id) {
+        cachedChatId = String(m.chat.id);
+        return cachedChatId;
+      }
+    }
+  } catch {
+    // no usable update
+  }
+  return "";
+}
+
 async function sendTelegram(text) {
   const token = process.env.TG_BOT_TOKEN;
-  const chat = process.env.TG_CHAT_ID;
-  if (!token || !chat) return { ok: false, channel: "telegram", reason: "not configured" };
+  if (!token) return { ok: false, channel: "telegram", reason: "TG_BOT_TOKEN is not set" };
+  const chat = await telegramChatId();
+  if (!chat) return { ok: false, channel: "telegram", reason: "no chat id yet: nobody has messaged the bot" };
   const r = await withTimeout(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
-  });
+  }, TG_TIMEOUT_MS);
   let ok = false;
   try {
     const j = JSON.parse(r.text);
@@ -288,23 +319,25 @@ module.exports = async function handler(req, res) {
   const id = ref();
   const text = buildText(order, id);
 
-  let wa;
+  const primaryIsTelegram = TRANSPORT === "telegram";
+  let primary;
   try {
-    wa = await sendWhatsApp(text);
+    primary = primaryIsTelegram ? await sendTelegram(text) : await sendWhatsApp(text);
   } catch (e) {
-    wa = { ok: false, channel: "whatsapp", reason: String((e && e.message) || e) };
+    primary = { ok: false, channel: TRANSPORT, reason: String((e && e.message) || e) };
   }
 
   let fallback = null;
-  if (!wa.ok) {
+  if (!primary.ok) {
     try {
-      fallback = await sendTelegram(text);
+      fallback = primaryIsTelegram ? await sendWhatsApp(text) : await sendTelegram(text);
     } catch (e) {
-      fallback = { ok: false, channel: "telegram", reason: String((e && e.message) || e) };
+      fallback = { ok: false, channel: primaryIsTelegram ? "whatsapp" : "telegram", reason: String((e && e.message) || e) };
     }
+    if (fallback && !fallback.ok && /is not set/.test(String(fallback.reason || ""))) fallback = null;
   }
 
-  const delivered = wa.ok || Boolean(fallback && fallback.ok);
+  const delivered = primary.ok || Boolean(fallback && fallback.ok);
 
   // One durable line per order: the order itself plus how delivery went.
   console.log(
@@ -321,13 +354,13 @@ module.exports = async function handler(req, res) {
         items: order.lines,
         total: order.total,
       },
-      delivery: { whatsapp: wa, fallback, delivered },
+      delivery: { primary, fallback, delivered },
     })
   );
 
   res.status(delivered ? 200 : 502).json({
     ok: delivered,
     id,
-    via: wa.ok ? wa.channel : fallback && fallback.ok ? fallback.channel : null,
+    via: primary.ok ? primary.channel : fallback && fallback.ok ? fallback.channel : null,
   });
 };
