@@ -180,3 +180,9 @@
   outline: 2px solid var(--kz-cream);
   outline-offset: 3px;
 }
+
+/* 4. keep the product photo box on its designed 16:11 crop now that the
+   <img> carries intrinsic width/height attributes */
+.kz-card__photo img {
+  height: auto;
+}
