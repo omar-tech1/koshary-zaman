@@ -232,6 +232,7 @@
 /* 7. Menu order bar: compact, and lined up with the card grid instead of
    running wider than it. */
 .kz-orderbar {
+  margin-inline: calc(-1 * var(--kz-pad, 16px));
   padding: 8px var(--kz-pad, 16px) calc(8px + env(safe-area-inset-bottom, 0px));
   justify-content: center;
 }
