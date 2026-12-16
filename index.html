@@ -26,8 +26,8 @@
     <link rel="preload" as="image" href="./assets/hero-veo8-poster.jpg" />
     <link rel="stylesheet" crossorigin href="./assets/index-ZP9qX1NP.css" />
     <link rel="stylesheet" href="./assets/hero-video.css" />
-    <link rel="stylesheet" href="./assets/kz-flow-v3.css" />
-    <script type="module" crossorigin src="./assets/index-v9.js"></script>
+    <link rel="stylesheet" href="./assets/kz-flow-v4.css" />
+    <script type="module" crossorigin src="./assets/index-v10.js"></script>
   </head>
   <body>
     <div id="root"></div>
@@ -128,6 +128,40 @@
           }
           if (++tries > 40) clearInterval(timer);
         }, 150);
+      })();
+    </script>
+    <script>
+      (function () {
+        var SEL = ".kz-card__photo, .kz-items__photo";
+        function dress(box) {
+          if (!box || box.dataset.kzSk) return;
+          var img = box.querySelector("img");
+          if (!img) return;
+          box.dataset.kzSk = "1";
+          var done = function () {
+            box.classList.add("is-ready");
+          };
+          if (img.complete && img.naturalWidth) {
+            done();
+            return;
+          }
+          img.addEventListener("load", done, { once: true });
+          img.addEventListener("error", done, { once: true });
+        }
+        function scan(root) {
+          if (!root || root.nodeType !== 1) return;
+          if (root.matches && root.matches(SEL)) dress(root);
+          var list = root.querySelectorAll ? root.querySelectorAll(SEL) : [];
+          for (var i = 0; i < list.length; i++) dress(list[i]);
+        }
+        scan(document.documentElement);
+        var obs = new MutationObserver(function (muts) {
+          for (var m = 0; m < muts.length; m++) {
+            var added = muts[m].addedNodes;
+            for (var n = 0; n < added.length; n++) scan(added[n]);
+          }
+        });
+        obs.observe(document.documentElement, { childList: true, subtree: true });
       })();
     </script>
   </body>
