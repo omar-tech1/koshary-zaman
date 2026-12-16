@@ -1,0 +1,423 @@
+/* كشري زمان — hero CTA emphasis + order status panel.
+   Loaded after the built stylesheet so these win without !important. */
+
+/* 1. اطلب الآن is the primary action on the screen */
+.kz-hero__cta {
+  align-items: center;
+  gap: 10px;
+}
+.kz-hero__cta .kz-btn--primary {
+  flex: 1 1 auto;
+  min-height: 60px;
+  padding: 0 40px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 16px 34px rgb(67 38 19 / 0.35);
+}
+.kz-hero__cta .kz-btn--primary:hover {
+  transform: translateY(-2px);
+}
+.kz-hero__cta .kz-btn--ghost {
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding: 0 16px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--kz-ink-soft);
+  border-color: rgb(67 38 19 / 0.18);
+  background: transparent;
+  box-shadow: none;
+}
+.kz-hero__cta .kz-btn--ghost:hover {
+  color: var(--kz-ink);
+  background: rgb(67 38 19 / 0.06);
+}
+
+@media (max-width: 560px) {
+  .kz-hero__cta {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .kz-hero__cta .kz-btn--primary {
+    order: 1;
+    width: 100%;
+    min-height: 62px;
+    font-size: 1.18rem;
+  }
+  .kz-hero__cta .kz-btn--ghost {
+    order: 2;
+    align-self: center;
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 0.84rem;
+    border-color: transparent;
+    background: transparent;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    color: var(--kz-ink-soft);
+  }
+}
+
+@media (min-width: 960px) {
+  .kz-hero__cta .kz-btn--primary {
+    min-height: 62px;
+    padding: 0 44px;
+    font-size: 1.18rem;
+  }
+  .kz-hero__cta .kz-btn--ghost {
+    min-height: 46px;
+    padding: 0 20px;
+    font-size: 0.88rem;
+    color: var(--kz-cream);
+    border-color: rgb(251 242 225 / 0.75);
+    background: rgb(30 16 6 / 0.42);
+  }
+  .kz-hero__cta .kz-btn--ghost:hover {
+    color: var(--kz-cream);
+    background: rgb(30 16 6 / 0.62);
+  }
+}
+
+/* 2. Order status: confirming animation, then the checkmark */
+.kz-send {
+  align-items: center;
+  text-align: center;
+}
+.kz-send h3 {
+  margin: 0;
+}
+.kz-send p {
+  margin: 0;
+  max-width: 34ch;
+}
+.kz-send--sending .kz-spin {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 4px solid rgb(67 38 19 / 0.16);
+  border-top-color: var(--kz-wood);
+  animation: kz-spin 0.85s linear infinite;
+}
+@keyframes kz-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.kz-send--done .kz-tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: rgb(47 125 79 / 0.12);
+  color: #2f7d4f;
+  animation: kz-pop 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.kz-send--done .kz-tick svg {
+  width: 38px;
+  height: 38px;
+  stroke-dasharray: 44;
+  stroke-dashoffset: 44;
+  animation: kz-draw 0.4s 0.16s ease forwards;
+}
+@keyframes kz-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes kz-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kz-send--sending .kz-spin {
+    animation-duration: 2s;
+  }
+  .kz-send--done .kz-tick,
+  .kz-send--done .kz-tick svg {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
+
+/* 3. Weak connection: the hero stays on its poster frame with a tap to play */
+.kz-hero__play {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(67 38 19 / 0.72);
+  color: var(--kz-cream);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.35);
+}
+.kz-hero__play svg {
+  width: 34px;
+  height: 34px;
+  fill: currentColor;
+  margin-inline-start: 3px;
+}
+.kz-hero__play:hover,
+.kz-hero__play:focus-visible {
+  background: rgb(67 38 19 / 0.88);
+  outline: 2px solid var(--kz-cream);
+  outline-offset: 3px;
+}
+
+/* 4. keep the product photo box on its designed 16:11 crop now that the
+   <img> carries intrinsic width/height attributes */
+.kz-card__photo img {
+  height: auto;
+}
+
+/* 5. Header: hidden at the top of the page, slides in on the first scroll.
+   The UI/UX pass pinned the header open on the home page and reserved 65px of
+   page flow for it. Omar reversed that: the first screen starts at the hero,
+   and the header only arrives once the visitor scrolls. */
+.kz:has(.kz-hero) .kz-stuck {
+  visibility: hidden;
+  transform: translateY(-102%);
+}
+.kz:has(.kz-hero) .kz-stuck.is-on {
+  visibility: visible;
+  transform: none;
+}
+.kz:has(.kz-hero) .kz-hero {
+  margin-top: 0;
+}
+@media (max-width: 640px) {
+  .kz:has(.kz-hero) .kz-hero {
+    margin-top: calc(-1 * var(--kz-pad, 16px));
+  }
+}
+
+/* 6. Hero: the clip plays once and then settles on the poster still. The still
+   is placed over the video's own box from script, so the hero keeps its height
+   and nothing shifts. */
+.kz-hero__still {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  opacity: 0;
+  pointer-events: none;
+  background: #2a1a11;
+  transition: opacity 0.5s ease;
+}
+.kz-hero__still.is-on {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kz-hero__still {
+    transition: none;
+  }
+}
+
+/* 7. Menu order bar: compact, and lined up with the card grid instead of
+   running wider than it. */
+.kz-orderbar {
+  margin-inline: calc(-1 * var(--kz-pad, 16px));
+  padding: 8px var(--kz-pad, 16px) calc(8px + env(safe-area-inset-bottom, 0px));
+  justify-content: center;
+}
+.kz-orderbar__btn {
+  flex: 1 1 auto;
+  max-width: 1180px;
+  margin-inline: auto;
+  min-height: 46px;
+  padding: 11px 20px;
+  font-size: 0.92rem;
+}
+.kz:has(.kz-orderbar) .kz-footer {
+  padding-bottom: 84px;
+}
+
+/* 8. Footer credit: Latin type, quiet, a plain link, clear of the order bar. */
+.kz-footer .kz-credit {
+  margin: 18px 0 0;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  color: rgb(67 38 19 / 0.55);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.kz-footer .kz-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(67 38 19 / 0.3);
+}
+.kz-footer .kz-credit a:hover,
+.kz-footer .kz-credit a:focus-visible {
+  color: rgb(67 38 19 / 0.85);
+  text-decoration-color: currentColor;
+}
+
+/* 9. Menu cards: a skeleton holds the photo's exact footprint while the photo
+   loads, then the photo fades in over it. The <img> keeps its width/height
+   attributes and its aspect ratio, so the box is reserved before the bytes
+   arrive and nothing reflows when they do. */
+.kz-card__photo,
+.kz-items__photo {
+  position: relative;
+  background: #e9dfd0;
+  overflow: hidden;
+}
+.kz-card__photo {
+  border-radius: 10px;
+}
+.kz-card__photo::after,
+.kz-items__photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(100deg, #e9dfd0 22%, #f3ebdb 44%, #e9dfd0 66%);
+  background-size: 220% 100%;
+  animation: kz-shimmer 1.4s linear infinite;
+  opacity: 1;
+  transition: opacity 0.35s ease;
+  pointer-events: none;
+}
+.kz-card__photo.is-ready::after,
+.kz-items__photo.is-ready::after {
+  opacity: 0;
+}
+.kz-card__photo img,
+.kz-items__photo img {
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+.kz-card__photo.is-ready img,
+.kz-items__photo.is-ready img {
+  opacity: 1;
+}
+@keyframes kz-shimmer {
+  from {
+    background-position: 140% 0;
+  }
+  to {
+    background-position: -60% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kz-card__photo::after,
+  .kz-items__photo::after {
+    animation: none;
+  }
+}
+
+/* 10. Desktop hero (960 and up): one full-bleed banner instead of two hard
+   halves. The poster runs edge to edge behind the copy, and a soft scrim takes
+   it into the page colour on the right, so there is no vertical seam, no half
+   seal at the left edge and no bucket cut at the bottom. The baked-in wordmark
+   stays out on the left, away from the headline. */
+@media (min-width: 960px) {
+  .kz-hero.kz-hero--poster {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 540px);
+    grid-template-rows: 1fr auto;
+    min-height: clamp(480px, 41vw, 600px);
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+  }
+  .kz-hero.kz-hero--poster::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(
+      to left,
+      rgba(244, 227, 201, 0.985) 0%,
+      rgba(244, 227, 201, 0.96) 34%,
+      rgba(244, 227, 201, 0.7) 52%,
+      rgba(244, 227, 201, 0) 74%
+    );
+  }
+  .kz-hero.kz-hero--poster .kz-hero__video,
+  .kz-hero.kz-hero--poster .kz-hero__photo {
+    grid-area: 1 / 1 / 3 / 3;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    aspect-ratio: auto;
+    object-fit: cover;
+    object-position: 42% 50%;
+    order: 0;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__panel {
+    grid-area: 1 / 2 / 2 / 3;
+    align-self: end;
+    justify-self: stretch;
+    z-index: 2;
+    background: none;
+    padding: clamp(30px, 3.2vw, 46px) clamp(24px, 3vw, 46px) 10px;
+    gap: 12px;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__title {
+    font-size: clamp(1.55rem, 2.05vw, 2.05rem);
+    line-height: 1.32;
+    max-width: none;
+    text-wrap: balance;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__sub {
+    font-size: clamp(0.94rem, 1vw, 1.02rem);
+    line-height: 1.8;
+    max-width: 46ch;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta {
+    grid-area: 2 / 2 / 3 / 3;
+    position: static;
+    inset: auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    margin: 0;
+    padding: 6px clamp(24px, 3vw, 46px) clamp(30px, 3.2vw, 46px);
+    background: none;
+    z-index: 2;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--primary {
+    background: var(--kz-ink);
+    border-color: var(--kz-ink);
+    color: var(--kz-cream);
+    box-shadow: 0 16px 34px rgb(67 38 19 / 0.32);
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--primary:hover {
+    background: #2f1a0c;
+    border-color: #2f1a0c;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--ghost {
+    background: rgb(255 255 255 / 0.55);
+    border-color: rgb(67 38 19 / 0.28);
+    color: var(--kz-ink);
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--ghost:hover {
+    background: rgb(255 255 255 / 0.8);
+    border-color: rgb(67 38 19 / 0.45);
+  }
+}
