@@ -226,6 +226,7 @@ async function sendWhatsApp(text) {
 }
 
 let cachedChatId = "";
+let lastUpdateDiag = "not attempted";
 
 async function telegramChatId() {
   if (cachedChatId) return cachedChatId;
@@ -241,6 +242,7 @@ async function telegramChatId() {
   try {
     const j = JSON.parse(r.text);
     const ups = Array.isArray(j.result) ? j.result : [];
+    lastUpdateDiag = `getUpdates ${r.status} ok=${j.ok} updates=${ups.length}${j.description ? " desc=" + String(j.description).slice(0, 60) : ""}`;
     for (let i = ups.length - 1; i >= 0; i--) {
       const m = ups[i].message || ups[i].edited_message || ups[i].channel_post;
       if (m && m.chat && m.chat.id) {
@@ -249,7 +251,7 @@ async function telegramChatId() {
       }
     }
   } catch {
-    // no usable update
+    lastUpdateDiag = `getUpdates ${r.status} unparseable`;
   }
   return "";
 }
@@ -258,7 +260,7 @@ async function sendTelegram(text) {
   const token = process.env.TG_BOT_TOKEN;
   if (!token) return { ok: false, channel: "telegram", reason: "TG_BOT_TOKEN is not set" };
   const chat = await telegramChatId();
-  if (!chat) return { ok: false, channel: "telegram", reason: "no chat id yet: nobody has messaged the bot" };
+  if (!chat) return { ok: false, channel: "telegram", reason: `no chat id yet: ${lastUpdateDiag}` };
   const r = await withTimeout(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -336,7 +338,7 @@ module.exports = async function handler(req, res) {
     } catch (e) {
       fallback = { ok: false, channel: primaryIsTelegram ? "whatsapp" : "telegram", reason: String((e && e.message) || e) };
     }
-    if (fallback && !fallback.ok && /is not set/.test(String(fallback.reason || ""))) fallback = null;
+    if (fallback && !fallback.ok && /is not set|not configured|unknown WA_TRANSPORT/.test(String(fallback.reason || ""))) fallback = null;
   }
 
   const delivered = primary.ok || Boolean(fallback && fallback.ok);
