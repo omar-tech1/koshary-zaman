@@ -1,0 +1,150 @@
+/* كشري زمان — hero CTA emphasis + order status panel.
+   Loaded after the built stylesheet so these win without !important. */
+
+/* 1. اطلب الآن is the primary action on the screen */
+.kz-hero__cta {
+  align-items: center;
+  gap: 10px;
+}
+.kz-hero__cta .kz-btn--primary {
+  flex: 1 1 auto;
+  min-height: 60px;
+  padding: 0 40px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 16px 34px rgb(67 38 19 / 0.35);
+}
+.kz-hero__cta .kz-btn--primary:hover {
+  transform: translateY(-2px);
+}
+.kz-hero__cta .kz-btn--ghost {
+  flex: 0 0 auto;
+  min-height: 42px;
+  padding: 0 16px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--kz-ink-soft);
+  border-color: rgb(67 38 19 / 0.18);
+  background: transparent;
+  box-shadow: none;
+}
+.kz-hero__cta .kz-btn--ghost:hover {
+  color: var(--kz-ink);
+  background: rgb(67 38 19 / 0.06);
+}
+
+@media (max-width: 560px) {
+  .kz-hero__cta {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .kz-hero__cta .kz-btn--primary {
+    order: 1;
+    width: 100%;
+    min-height: 62px;
+    font-size: 1.18rem;
+  }
+  .kz-hero__cta .kz-btn--ghost {
+    order: 2;
+    align-self: center;
+    min-height: 38px;
+    padding: 0 10px;
+    font-size: 0.84rem;
+    border-color: transparent;
+    background: transparent;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+    color: var(--kz-ink-soft);
+  }
+}
+
+@media (min-width: 960px) {
+  .kz-hero__cta .kz-btn--primary {
+    min-height: 62px;
+    padding: 0 44px;
+    font-size: 1.18rem;
+  }
+  .kz-hero__cta .kz-btn--ghost {
+    min-height: 46px;
+    padding: 0 20px;
+    font-size: 0.88rem;
+    color: var(--kz-cream);
+    border-color: rgb(251 242 225 / 0.75);
+    background: rgb(30 16 6 / 0.42);
+  }
+  .kz-hero__cta .kz-btn--ghost:hover {
+    color: var(--kz-cream);
+    background: rgb(30 16 6 / 0.62);
+  }
+}
+
+/* 2. Order status: confirming animation, then the checkmark */
+.kz-send {
+  align-items: center;
+  text-align: center;
+}
+.kz-send h3 {
+  margin: 0;
+}
+.kz-send p {
+  margin: 0;
+  max-width: 34ch;
+}
+.kz-send--sending .kz-spin {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 4px solid rgb(67 38 19 / 0.16);
+  border-top-color: var(--kz-wood);
+  animation: kz-spin 0.85s linear infinite;
+}
+@keyframes kz-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.kz-send--done .kz-tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: rgb(47 125 79 / 0.12);
+  color: #2f7d4f;
+  animation: kz-pop 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+.kz-send--done .kz-tick svg {
+  width: 38px;
+  height: 38px;
+  stroke-dasharray: 44;
+  stroke-dashoffset: 44;
+  animation: kz-draw 0.4s 0.16s ease forwards;
+}
+@keyframes kz-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes kz-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kz-send--sending .kz-spin {
+    animation-duration: 2s;
+  }
+  .kz-send--done .kz-tick,
+  .kz-send--done .kz-tick svg {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}
