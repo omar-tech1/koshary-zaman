@@ -1,0 +1,333 @@
+"use strict";
+
+/**
+ * كشري زمان — order intake.
+ *
+ * The site posts the order here. This function validates it, then delivers it
+ * to the shop's WhatsApp. The customer never sees a WhatsApp step.
+ *
+ * Required environment variables (set in the Vercel project, never in the repo):
+ *   WA_TO              receiving WhatsApp number, digits with country code (e.g. 201503396683)
+ *   WA_TRANSPORT       callmebot | greenapi | ultramsg | cloudapi   (default: callmebot)
+ *   CALLMEBOT_APIKEY   when WA_TRANSPORT=callmebot
+ *   GREENAPI_ID, GREENAPI_TOKEN         when WA_TRANSPORT=greenapi
+ *   ULTRAMSG_INSTANCE, ULTRAMSG_TOKEN   when WA_TRANSPORT=ultramsg
+ *   WA_PHONE_NUMBER_ID, WA_TOKEN        when WA_TRANSPORT=cloudapi
+ *
+ * Optional second channel, used only if the WhatsApp send fails:
+ *   TG_BOT_TOKEN, TG_CHAT_ID
+ *
+ * Every order is also written to the function log as one JSON line (kz_order),
+ * so a failed send is never a lost order.
+ */
+
+const HOTLINE = process.env.KZ_HOTLINE || "15419";
+const WA_TO = String(process.env.WA_TO || "").replace(/[^\d]/g, "");
+const TRANSPORT = String(process.env.WA_TRANSPORT || "callmebot").toLowerCase();
+const TIMEOUT_MS = 9000;
+const MAX_BODY = 16 * 1024;
+
+const hits = new Map();
+
+function limited(ip) {
+  const now = Date.now();
+  const rec = hits.get(ip) || { n: 0, t: now };
+  if (now - rec.t > 60_000) {
+    rec.n = 0;
+    rec.t = now;
+  }
+  rec.n += 1;
+  hits.set(ip, rec);
+  if (hits.size > 500) hits.clear();
+  return rec.n > 12;
+}
+
+function stamp() {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Africa/Cairo",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString();
+  }
+}
+
+function ref() {
+  return Math.random().toString(36).slice(2, 6).toUpperCase();
+}
+
+function money(n) {
+  return Number.isInteger(n) ? String(n) : n.toFixed(2);
+}
+
+function clean(s, max) {
+  return String(s == null ? "" : s).replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function normalise(raw) {
+  const errs = [];
+  const name = clean(raw.name, 60);
+  const phone = String(raw.phone || "").replace(/[\s-]/g, "");
+  const mode = raw.mode === "pickup" ? "pickup" : "delivery";
+  const branch = clean(raw.branch, 60) || "الفرع الأول";
+  const address = clean(raw.address, 240);
+  const notes = clean(raw.notes, 240);
+
+  if (name.length < 2) errs.push("name");
+  if (!/^01[0125]\d{8}$/.test(phone)) errs.push("phone");
+  if (mode === "delivery" && address.length < 6) errs.push("address");
+
+  const items = Array.isArray(raw.items) ? raw.items.slice(0, 60) : [];
+  const lines = [];
+  let total = 0;
+  for (const it of items) {
+    const qty = Math.trunc(Number(it && it.qty));
+    const price = Number(it && it.price);
+    const itemName = clean(it && it.name, 80);
+    if (!itemName || !Number.isFinite(qty) || qty < 1 || qty > 99) continue;
+    if (!Number.isFinite(price) || price < 0 || price > 5000) continue;
+    const lineTotal = qty * price;
+    total += lineTotal;
+    lines.push({ name: itemName, qty, price, lineTotal });
+  }
+  if (!lines.length) errs.push("items");
+
+  return { errs, name, phone, mode, branch, address, notes, lines, total };
+}
+
+function buildText(o, id) {
+  const sep = "──────────";
+  const out = [
+    "🍽️ طلب جديد من موقع كشري زمان",
+    `رقم الطلب: ${id}`,
+    sep,
+    ...o.lines.map((l) => `• ${l.qty} × ${l.name}: ${money(l.lineTotal)} ج.م`),
+    sep,
+    `الإجمالي: ${money(o.total)} ج.م (بدون التوصيل)`,
+    sep,
+    `الاسم: ${o.name}`,
+    `الموبايل: ${o.phone}`,
+    `الطريقة: ${o.mode === "delivery" ? "توصيل" : "استلام من الفرع"}`,
+    `الفرع: ${o.branch}`,
+    o.mode === "delivery" ? `العنوان: ${o.address}` : "",
+    o.notes ? `ملاحظات: ${o.notes}` : "",
+    "الدفع: كاش عند الاستلام",
+    sep,
+    `الوقت: ${stamp()}`,
+  ].filter(Boolean);
+  return out.join("\n");
+}
+
+async function withTimeout(url, init) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { ...init, signal: ctl.signal });
+    const text = await res.text();
+    return { status: res.status, text };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const BAD = /invalid|error|not allowed|blocked|denied|forbidden|limit|unauthor|insufficient|invalid api/i;
+
+async function sendWhatsApp(text) {
+  if (!WA_TO) return { ok: false, channel: "whatsapp", reason: "WA_TO is not set" };
+
+  if (TRANSPORT === "callmebot") {
+    const key = process.env.CALLMEBOT_APIKEY;
+    if (!key) return { ok: false, channel: "whatsapp", reason: "CALLMEBOT_APIKEY is not set" };
+    const url =
+      "https://api.callmebot.com/whatsapp.php?phone=" +
+      encodeURIComponent("+" + WA_TO) +
+      "&text=" +
+      encodeURIComponent(text) +
+      "&apikey=" +
+      encodeURIComponent(key);
+    const r = await withTimeout(url, { method: "GET" });
+    const ok = r.status === 200 && !BAD.test(r.text);
+    return { ok, channel: "whatsapp:callmebot", status: r.status, reason: ok ? undefined : r.text.slice(0, 200) };
+  }
+
+  if (TRANSPORT === "greenapi") {
+    const id = process.env.GREENAPI_ID;
+    const token = process.env.GREENAPI_TOKEN;
+    if (!id || !token) return { ok: false, channel: "whatsapp", reason: "GREENAPI_ID/GREENAPI_TOKEN not set" };
+    const url = `https://api.green-api.com/waInstance${id}/sendMessage/${token}`;
+    const r = await withTimeout(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chatId: `${WA_TO}@c.us`, message: text }),
+    });
+    let ok = false;
+    try {
+      const j = JSON.parse(r.text);
+      ok = r.status === 200 && Boolean(j.idMessage);
+    } catch {
+      ok = false;
+    }
+    return { ok, channel: "whatsapp:greenapi", status: r.status, reason: ok ? undefined : r.text.slice(0, 200) };
+  }
+
+  if (TRANSPORT === "ultramsg") {
+    const inst = process.env.ULTRAMSG_INSTANCE;
+    const token = process.env.ULTRAMSG_TOKEN;
+    if (!inst || !token) return { ok: false, channel: "whatsapp", reason: "ULTRAMSG_INSTANCE/ULTRAMSG_TOKEN not set" };
+    const url = `https://api.ultramsg.com/${inst}/messages/chat`;
+    const r = await withTimeout(url, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token, to: "+" + WA_TO, body: text }).toString(),
+    });
+    let ok = false;
+    try {
+      const j = JSON.parse(r.text);
+      ok = r.status === 200 && (j.sent === "true" || j.sent === true || Boolean(j.id));
+    } catch {
+      ok = false;
+    }
+    return { ok, channel: "whatsapp:ultramsg", status: r.status, reason: ok ? undefined : r.text.slice(0, 200) };
+  }
+
+  if (TRANSPORT === "cloudapi") {
+    const pid = process.env.WA_PHONE_NUMBER_ID;
+    const token = process.env.WA_TOKEN;
+    if (!pid || !token) return { ok: false, channel: "whatsapp", reason: "WA_PHONE_NUMBER_ID/WA_TOKEN not set" };
+    const url = `https://graph.facebook.com/v21.0/${pid}/messages`;
+    const r = await withTimeout(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to: WA_TO,
+        type: "text",
+        text: { preview_url: false, body: text },
+      }),
+    });
+    let ok = false;
+    try {
+      const j = JSON.parse(r.text);
+      ok = r.status === 200 && Boolean(j.messages && j.messages[0] && j.messages[0].id);
+    } catch {
+      ok = false;
+    }
+    return { ok, channel: "whatsapp:cloudapi", status: r.status, reason: ok ? undefined : r.text.slice(0, 200) };
+  }
+
+  return { ok: false, channel: "whatsapp", reason: `unknown WA_TRANSPORT "${TRANSPORT}"` };
+}
+
+async function sendTelegram(text) {
+  const token = process.env.TG_BOT_TOKEN;
+  const chat = process.env.TG_CHAT_ID;
+  if (!token || !chat) return { ok: false, channel: "telegram", reason: "not configured" };
+  const r = await withTimeout(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
+  });
+  let ok = false;
+  try {
+    const j = JSON.parse(r.text);
+    ok = r.status === 200 && j.ok === true;
+  } catch {
+    ok = false;
+  }
+  return { ok, channel: "telegram", status: r.status, reason: ok ? undefined : r.text.slice(0, 200) };
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader("cache-control", "no-store");
+
+  if (req.method !== "POST") {
+    res.status(405).json({ ok: false, error: "method_not_allowed" });
+    return;
+  }
+
+  const ip =
+    (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim() ||
+    (req.socket && req.socket.remoteAddress) ||
+    "unknown";
+  if (limited(ip)) {
+    res.status(429).json({ ok: false, error: "too_many_requests" });
+    return;
+  }
+
+  let raw = req.body;
+  if (Buffer.isBuffer(raw)) raw = raw.toString("utf8");
+  if (typeof raw === "string") {
+    if (raw.length > MAX_BODY) {
+      res.status(413).json({ ok: false, error: "too_large" });
+      return;
+    }
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      res.status(400).json({ ok: false, error: "bad_json" });
+      return;
+    }
+  }
+  if (!raw || typeof raw !== "object") {
+    res.status(400).json({ ok: false, error: "bad_body" });
+    return;
+  }
+
+  const order = normalise(raw);
+  if (order.errs.length) {
+    res.status(400).json({ ok: false, error: "invalid", fields: order.errs });
+    return;
+  }
+
+  const id = ref();
+  const text = buildText(order, id);
+
+  let wa;
+  try {
+    wa = await sendWhatsApp(text);
+  } catch (e) {
+    wa = { ok: false, channel: "whatsapp", reason: String((e && e.message) || e) };
+  }
+
+  let fallback = null;
+  if (!wa.ok) {
+    try {
+      fallback = await sendTelegram(text);
+    } catch (e) {
+      fallback = { ok: false, channel: "telegram", reason: String((e && e.message) || e) };
+    }
+  }
+
+  const delivered = wa.ok || Boolean(fallback && fallback.ok);
+
+  // One durable line per order: the order itself plus how delivery went.
+  console.log(
+    JSON.stringify({
+      kz_order: {
+        id,
+        at: stamp(),
+        name: order.name,
+        phone: order.phone,
+        mode: order.mode,
+        branch: order.branch,
+        address: order.address,
+        notes: order.notes,
+        items: order.lines,
+        total: order.total,
+      },
+      delivery: { whatsapp: wa, fallback, delivered },
+    })
+  );
+
+  res.status(delivered ? 200 : 502).json({
+    ok: delivered,
+    id,
+    via: wa.ok ? wa.channel : fallback && fallback.ok ? fallback.channel : null,
+  });
+};
