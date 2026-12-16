@@ -8,10 +8,35 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <title>كشري زمان | كشري أسيوط الأصلي</title>
     <meta name="description" content="كشري زمان — كشري أسيوط الأصلي، من فرعينا لباب بيتك. المنيو كامل بالأسعار، والطلب على واتساب." />
-    <script type="module" crossorigin src="./assets/index-BSxz-FN6.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-ZP9qX1NP.css">
+    <link rel="preload" as="image" href="./assets/hero-veo8-poster.jpg" />
+    <link rel="stylesheet" crossorigin href="./assets/index-ZP9qX1NP.css" />
+    <link rel="stylesheet" href="./assets/hero-video.css" />
+    <script type="module" crossorigin src="./assets/index-hero8s.js"></script>
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var tries = 0;
+        var timer = setInterval(function () {
+          var v = document.querySelector('video.kz-hero__video');
+          if (v) {
+            v.muted = true;
+            v.setAttribute('muted', '');
+            if (reduce) {
+              v.removeAttribute('autoplay');
+              v.pause();
+              clearInterval(timer);
+              return;
+            }
+            var p = v.play();
+            if (p && p.catch) p.catch(function () {});
+            if (!v.paused) clearInterval(timer);
+          }
+          if (++tries > 40) clearInterval(timer);
+        }, 150);
+      })();
+    </script>
   </body>
 </html>
