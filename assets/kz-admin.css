@@ -1,0 +1,31 @@
+/* حالة «غير متاح» في الموقع — بتتحمل بعد kz-flow-v4.css */
+
+.kz-card--off {
+  position: relative;
+}
+
+.kz-card--off .kz-card__photo img {
+  filter: grayscale(1) contrast(0.92);
+  opacity: 0.55;
+}
+
+.kz-card--off .kz-card__name {
+  color: var(--kz-ink-soft);
+}
+
+.kz-card__off {
+  display: inline-block;
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(155 44 44 / 0.1);
+  color: #9b2c2c;
+  font-size: 0.74rem;
+  font-weight: 800;
+  line-height: 1.6;
+}
+
+.kz-card--off .kz-card__price {
+  color: var(--kz-ink-soft);
+}
