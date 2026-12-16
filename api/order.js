@@ -265,13 +265,15 @@ async function sendTelegram(text) {
     body: JSON.stringify({ chat_id: chat, text, disable_web_page_preview: true }),
   }, TG_TIMEOUT_MS);
   let ok = false;
+  let messageId = null;
   try {
     const j = JSON.parse(r.text);
     ok = r.status === 200 && j.ok === true;
+    if (ok && j.result && j.result.message_id) messageId = j.result.message_id;
   } catch {
     ok = false;
   }
-  return { ok, channel: "telegram", status: r.status, reason: ok ? undefined : r.text.slice(0, 200) };
+  return { ok, channel: "telegram", status: r.status, messageId, reason: ok ? undefined : r.text.slice(0, 200) };
 }
 
 module.exports = async function handler(req, res) {
