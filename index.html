@@ -26,8 +26,8 @@
     <link rel="preload" as="image" href="./assets/hero-veo8-poster.jpg" />
     <link rel="stylesheet" crossorigin href="./assets/index-ZP9qX1NP.css" />
     <link rel="stylesheet" href="./assets/hero-video.css" />
-    <link rel="stylesheet" href="./assets/kz-flow-v10.css" />
-    <script type="module" crossorigin src="./assets/index-v13.js"></script>
+    <link rel="stylesheet" href="./assets/kz-flow-v11.css" />
+    <script type="module" crossorigin src="./assets/index-v14.js"></script>
   </head>
   <body>
     <div id="root"></div>
@@ -168,8 +168,8 @@
       (function () {
         if (!("IntersectionObserver" in window)) return;
         if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-        var BLOCKS = ".kz-feat, .kz-gal, .kz-how, .kz-branches, .kz-strip";
-        var KIDS = ".kz-gal__card, .kz-how__step";
+        var BLOCKS = ".kz-feat, .kz-gal, .kz-branches, .kz-strip";
+        var KIDS = ".kz-gal__card";
         var seen = new WeakSet();
         var io = new IntersectionObserver(function (entries) {
           for (var i = 0; i < entries.length; i++) {
