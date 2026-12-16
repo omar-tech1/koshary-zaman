@@ -40,6 +40,11 @@
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         var tries = 0;
         var still = null;
+        var HERO_WIDE = './assets/hero-poster-C_YHAWIc.jpg';
+        var HERO_TALL = './assets/hero-poster-tall-DkfZC9cG.jpg';
+        function heroSrc() {
+          return window.matchMedia('(min-width: 960px)').matches ? HERO_WIDE : HERO_TALL;
+        }
         function place(v) {
           if (!still || !still.parentNode) return;
           var hero = v.closest('.kz-hero');
@@ -53,20 +58,32 @@
         }
         function showStill(v) {
           var hero = v.closest('.kz-hero');
-          if (!hero || !v.getAttribute('poster')) return;
-          if (!still || !still.parentNode) {
-            still = document.createElement('img');
-            still.className = 'kz-hero__still';
-            still.alt = '';
-            still.setAttribute('aria-hidden', 'true');
-            still.src = v.getAttribute('poster');
-            var cs = getComputedStyle(v);
-            still.style.objectFit = cs.objectFit;
-            still.style.objectPosition = cs.objectPosition;
-            hero.appendChild(still);
+          if (!hero) return;
+          if (still && still.parentNode) {
+            place(v);
+            still.classList.add('is-on');
+            return;
           }
-          place(v);
-          still.classList.add('is-on');
+          still = document.createElement('img');
+          still.className = 'kz-hero__still';
+          still.alt = '';
+          still.setAttribute('aria-hidden', 'true');
+          var cs = getComputedStyle(v);
+          still.style.objectFit = cs.objectFit;
+          still.style.objectPosition = cs.objectPosition;
+          still.onload = function () {
+            if (!still.parentNode) hero.appendChild(still);
+            place(v);
+            requestAnimationFrame(function () {
+              still.classList.add('is-on');
+            });
+          };
+          still.onerror = function () {
+            var p = v.getAttribute('poster');
+            if (p && still.getAttribute('src') !== p) still.src = p;
+          };
+          still.src = heroSrc();
+          hero.appendChild(still);
         }
         var timer = setInterval(function () {
           var v = document.querySelector('video.kz-hero__video');
@@ -80,6 +97,7 @@
               });
               window.addEventListener('resize', function () {
                 place(v);
+                if (still && still.parentNode && still.getAttribute('src') !== heroSrc()) still.src = heroSrc();
               }, { passive: true });
             }
             if (slow || reduce) {
