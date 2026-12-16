@@ -27,12 +27,16 @@
     <link rel="stylesheet" crossorigin href="./assets/index-ZP9qX1NP.css" />
     <link rel="stylesheet" href="./assets/hero-video.css" />
     <link rel="stylesheet" href="./assets/kz-flow.css" />
-    <script type="module" crossorigin src="./assets/index-v5.js"></script>
+    <script type="module" crossorigin src="./assets/index-v6.js"></script>
   </head>
   <body>
     <div id="root"></div>
     <script>
       (function () {
+        var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || {};
+        var et = conn.effectiveType || "";
+        var saveData = !!conn.saveData;
+        var slow = saveData || /(^|-)(slow-)?2g$|^3g$/.test(et);
         var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         var tries = 0;
         var timer = setInterval(function () {
@@ -40,9 +44,25 @@
           if (v) {
             v.muted = true;
             v.setAttribute('muted', '');
-            if (reduce) {
+            if (slow || reduce) {
               v.removeAttribute('autoplay');
+              v.autoplay = false;
+              if (slow) v.preload = 'none';
               v.pause();
+              if (slow && !document.querySelector('.kz-hero__play')) {
+                var b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'kz-hero__play';
+                b.setAttribute('aria-label', 'شغّل الفيديو');
+                b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+                b.addEventListener('click', function () {
+                  v.preload = 'auto';
+                  var q = v.play();
+                  if (q && q.catch) q.catch(function () {});
+                  if (b.parentNode) b.parentNode.removeChild(b);
+                });
+                if (v.parentNode) v.parentNode.appendChild(b);
+              }
               clearInterval(timer);
               return;
             }
