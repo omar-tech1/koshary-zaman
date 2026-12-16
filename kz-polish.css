@@ -1,0 +1,228 @@
+/* كشري زمان — UI/UX pass (loaded last, so it wins without !important).
+   Scope: Arabic type, hero composition, header availability, tap targets. */
+
+/* 1. Arabic: joined script must not be letter-spaced, and body copy was set
+   a size too small to read on a phone in a hurry. */
+.kz-kicker,
+.kz-h2,
+.kz-hero__title,
+.kz-hero__eyebrow,
+.kz-strip__label,
+.kz-items__name,
+.kz-card__name,
+.kz-menuhead__title {
+  letter-spacing: normal;
+}
+.kz-hero__title {
+  line-height: 1.24;
+  text-wrap: balance;
+}
+.kz-h2 {
+  line-height: 1.32;
+  text-wrap: balance;
+}
+.kz-hero__sub {
+  font-size: clamp(1rem, 1.1vw, 1.08rem);
+  line-height: 1.85;
+}
+.kz-card__detail,
+.kz-items__note {
+  font-size: 0.84rem;
+  line-height: 1.7;
+}
+.kz-branch p {
+  font-size: 0.94rem;
+}
+.kz-footer p {
+  font-size: 0.92rem;
+}
+
+/* 2. Hero: video, then the pitch, then the action.
+   The CTA used to float over the video on desktop and sat between the video and
+   the headline on mobile, so the page asked for the order before saying what it
+   is. display:contents lifts the media wrapper out of the layout so the three
+   parts can be ordered. */
+.kz-hero.kz-hero--poster {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+  border-radius: 0;
+}
+.kz-hero.kz-hero--poster .kz-hero__media {
+  display: contents;
+}
+.kz-hero.kz-hero--poster .kz-hero__photo {
+  order: 1;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 50%;
+  background: #2a1a11;
+}
+.kz-hero.kz-hero--poster .kz-hero__panel {
+  order: 2;
+  background: var(--kz-cream-2);
+  padding: clamp(24px, 3vw, 34px) var(--kz-pad) clamp(16px, 2vw, 22px);
+  gap: 14px;
+}
+.kz-hero.kz-hero--poster .kz-hero__title {
+  font-size: clamp(1.8rem, 5vw, 2.45rem);
+  max-width: 22ch;
+}
+.kz-hero.kz-hero--poster .kz-hero__cta {
+  order: 3;
+  position: static;
+  inset: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 0 var(--kz-pad) clamp(26px, 3vw, 34px);
+  background: var(--kz-cream-2);
+}
+/* The buttons now sit on cream, not on the video: the primary has to read as
+   the dark action again and the phone link as a quiet outline. */
+.kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--primary {
+  background: var(--kz-ink);
+  border-color: var(--kz-ink);
+  color: var(--kz-cream);
+  box-shadow: 0 14px 30px rgb(67 38 19 / 0.3);
+}
+.kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--primary:hover {
+  background: #2f1a0c;
+  border-color: #2f1a0c;
+}
+.kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--ghost {
+  background: transparent;
+  border-color: rgb(67 38 19 / 0.3);
+  color: var(--kz-ink);
+}
+.kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--ghost:hover {
+  background: rgb(67 38 19 / 0.06);
+  border-color: rgb(67 38 19 / 0.5);
+  color: var(--kz-ink);
+}
+
+/* Desktop: video beside the pitch instead of a 16:9 band cut out of a portrait
+   clip (that crop showed a 2x macro of the bowl and pushed the headline below
+   the fold). Side by side, the clip plays at ~1:1 and the headline, the sub and
+   both buttons land on the first screen. */
+@media (min-width: 960px) {
+  .kz-hero.kz-hero--poster {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    align-items: stretch;
+    height: clamp(520px, 60vh, 660px);
+    min-height: 0;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__photo {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    height: 100%;
+    min-height: 0;
+    aspect-ratio: auto;
+    object-position: 50% 58%;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__panel {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: stretch;
+    justify-content: center;
+    padding: clamp(32px, 4vw, 56px) clamp(28px, 3.4vw, 52px) 14px;
+    gap: 16px;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta {
+    grid-column: 1;
+    grid-row: 2;
+    padding: 0 clamp(28px, 3.4vw, 52px) clamp(32px, 4vw, 52px);
+  }
+  .kz-hero.kz-hero--poster .kz-hero__title {
+    font-size: clamp(2rem, 3vw, 2.9rem);
+    max-width: 18ch;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__sub {
+    max-width: 36ch;
+  }
+}
+
+/* 3. Brand and cart were invisible on the first screen of the home page (the
+   header only slides in after a scroll). On a food site the cart is the one
+   control a visitor should never have to hunt for, so it is there from the top.
+   The menu page has its own bar, so this is home only. */
+.kz:has(.kz-hero) .kz-stuck {
+  visibility: visible;
+  transform: none;
+}
+.kz:has(.kz-hero) .kz-hero {
+  margin-top: 65px;
+}
+@media (max-width: 859px) {
+  .kz:has(.kz-hero) .kz-hero {
+    margin-top: 57px;
+  }
+}
+
+/* 4. Tap targets under 44px: the map links, the strip phone rows and the small
+   section buttons were all below the comfortable thumb size. */
+.kz-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 0;
+  padding: 4px 0;
+}
+.kz-strip__value {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 2px 0;
+}
+.kz-sec__order {
+  min-height: 40px;
+  padding: 0 14px;
+}
+.kz-back,
+.kz-jump__chip {
+  min-height: 44px;
+}
+.kz-card__add {
+  min-height: 46px;
+}
+
+/* 5. The order bar is fixed over the bottom of the menu page and was covering
+   the end of the footer. */
+.kz:has(.kz-orderbar) .kz-footer {
+  padding-bottom: 104px;
+}
+
+/* 6. Branch cards: the address sat right and the map link right under it, so
+   half of each card was empty. Address right, map link at the far end. */
+.kz-branch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 14px;
+}
+.kz-branch h3,
+.kz-branch p {
+  grid-column: 1;
+}
+.kz-branch .kz-link {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  margin: 0;
+}
+@media (max-width: 420px) {
+  .kz-branch {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 4px;
+  }
+  .kz-branch .kz-link {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+  }
+}
