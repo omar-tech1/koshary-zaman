@@ -26,8 +26,8 @@
     <link rel="preload" as="image" href="./assets/hero-veo8-poster.jpg" />
     <link rel="stylesheet" crossorigin href="./assets/index-ZP9qX1NP.css" />
     <link rel="stylesheet" href="./assets/hero-video.css" />
-    <link rel="stylesheet" href="./assets/kz-flow-v8.css" />
-    <script type="module" crossorigin src="./assets/index-v12.js"></script>
+    <link rel="stylesheet" href="./assets/kz-flow-v9.css" />
+    <script type="module" crossorigin src="./assets/index-v13.js"></script>
   </head>
   <body>
     <div id="root"></div>
@@ -162,6 +162,42 @@
           }
         });
         obs.observe(document.documentElement, { childList: true, subtree: true });
+      })();
+    </script>
+    <script>
+      (function () {
+        if (!("IntersectionObserver" in window)) return;
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        var BLOCKS = ".kz-feat, .kz-gal, .kz-how, .kz-branches, .kz-strip";
+        var KIDS = ".kz-gal__card, .kz-how__step";
+        var seen = new WeakSet();
+        var io = new IntersectionObserver(function (entries) {
+          for (var i = 0; i < entries.length; i++) {
+            var e = entries[i];
+            if (!e.isIntersecting) continue;
+            e.target.classList.add("kz-in");
+            io.unobserve(e.target);
+          }
+        }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+        function prep() {
+          var blocks = document.querySelectorAll(BLOCKS);
+          for (var b = 0; b < blocks.length; b++) {
+            var el = blocks[b];
+            if (seen.has(el)) continue;
+            seen.add(el);
+            el.classList.add("kz-reveal");
+            var kids = el.querySelectorAll(KIDS);
+            for (var k = 0; k < kids.length; k++) {
+              var kid = kids[k];
+              kid.classList.add("kz-reveal--child");
+              kid.style.transitionDelay = Math.min(k, 5) * 70 + "ms";
+              io.observe(kid);
+            }
+            io.observe(el);
+          }
+        }
+        prep();
+        new MutationObserver(prep).observe(document.documentElement, { childList: true, subtree: true });
       })();
     </script>
   </body>
