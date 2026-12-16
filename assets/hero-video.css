@@ -1,3 +1,4 @@
+@import url("./assets/kz-polish.css");
 .kz-hero.kz-hero--poster .kz-hero__video{display:block;width:100%;background:#2a1a11;transform:none;animation:none;object-fit:cover;object-position:50% 73%}
 @media (max-width: 512px){
   .kz-hero.kz-hero--poster .kz-hero__video{object-position:50% 50%}
