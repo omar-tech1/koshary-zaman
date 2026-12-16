@@ -148,3 +148,35 @@
     stroke-dashoffset: 0;
   }
 }
+
+/* 3. Weak connection: the hero stays on its poster frame with a tap to play */
+.kz-hero__play {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 4;
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(67 38 19 / 0.72);
+  color: var(--kz-cream);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 0.35);
+}
+.kz-hero__play svg {
+  width: 34px;
+  height: 34px;
+  fill: currentColor;
+  margin-inline-start: 3px;
+}
+.kz-hero__play:hover,
+.kz-hero__play:focus-visible {
+  background: rgb(67 38 19 / 0.88);
+  outline: 2px solid var(--kz-cream);
+  outline-offset: 3px;
+}
