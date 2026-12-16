@@ -1,0 +1,8 @@
+.kz-hero.kz-hero--poster .kz-hero__video{display:block;width:100%;background:#2a1a11;transform:none;animation:none;object-fit:cover;object-position:50% 50%}
+@media (max-width: 959.98px){
+  .kz-hero.kz-hero--poster .kz-hero__video{height:auto;aspect-ratio:4 / 5;min-height:0}
+}
+@media (min-width: 960px){
+  .kz-hero.kz-hero--poster .kz-hero__media{aspect-ratio:1 / 1}
+  .kz-hero.kz-hero--poster .kz-hero__video{height:100%;aspect-ratio:auto;min-height:0}
+}
