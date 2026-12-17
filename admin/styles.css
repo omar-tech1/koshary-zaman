@@ -251,7 +251,7 @@ code { background: var(--cream-2); padding: 1px 5px; border-radius: 5px; font-si
   overflow: hidden;
 }
 /* الصورة كاملة، من غير أي قص — ده أهم من إن الكادر يبقى مليان */
-.photo-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.photo-box img { position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); object-fit: contain; display: block; }
 .photo-box__empty { color: var(--ink-soft); font-weight: 600; font-size: 0.9rem; }
 .photo-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: -2px; }
 .photo-hint { font-size: 0.76rem; color: var(--ink-soft); flex: 1 0 100%; line-height: 1.45; }
