@@ -22,7 +22,7 @@
   var session = null;
   var state = {
     sections: [], items: [], orders: [],
-    tab: "orders", sectionFilter: "all", orderFilter: "new", search: "",
+    tab: "orders", sectionFilter: "all", orderFilter: "new", search: "", onlyOff: false,
     loading: false, pollTimer: null, editing: null, pendingPhoto: null, lastNew: 0
   };
 
@@ -242,11 +242,21 @@
       chips.appendChild(b);
     }
     chip("all", "كل الأقسام", state.items.length);
+    var offCount = state.items.filter(function (x) { return !x.available; }).length;
+    if (offCount) {
+      var offChip = el("button", "chip chip--warn" + (state.onlyOff ? " is-active" : ""));
+      offChip.type = "button";
+      offChip.appendChild(document.createTextNode("غير المتاح"));
+      offChip.appendChild(el("span", "chip__n", String(offCount)));
+      offChip.onclick = function () { state.onlyOff = !state.onlyOff; renderMenu(); };
+      chips.appendChild(offChip);
+    }
     state.sections.forEach(function (s) { chip(s.id, s.name, counts[s.id] || 0); });
 
     var q = state.search.trim();
     var rows = orderedItems().filter(function (it) {
       if (state.sectionFilter !== "all" && it.section_id !== state.sectionFilter) return false;
+      if (state.onlyOff && it.available) return false;
       if (q && it.name.indexOf(q) < 0) return false;
       return true;
     });
@@ -254,7 +264,10 @@
     var list = $("#menu-list");
     list.textContent = "";
     if (!rows.length) {
-      list.appendChild(el("p", "empty", "مفيش أصناف هنا."));
+      var msg = q ? "مفيش نتايج لكلمة «" + q + "»."
+        : state.onlyOff ? "مفيش أصناف متوقفة دلوقتي — كل حاجة متاحة."
+        : "مفيش أصناف في القسم ده. ضيف صنف بالزرار اللي فوق.";
+      list.appendChild(el("p", "empty", msg));
       return;
     }
     rows.forEach(function (it) {
@@ -389,9 +402,13 @@
     }
 
     var btn = $("#item-save");
+    var box = $("#photo-box");
     btn.disabled = true;
+    var label = btn.textContent;
     var chain = Promise.resolve();
     if (state.pendingPhoto) {
+      box.classList.add("is-busy");
+      btn.textContent = "بيرفع الصورة…";
       chain = chain.then(function () {
         return uploadPhoto(id, state.pendingPhoto).then(function (url) {
           payload.image_url = url;
@@ -412,7 +429,11 @@
       return loadMenu();
     }).catch(function (e) {
       toast(errText(e), "err");
-    }).then(function () { btn.disabled = false; });
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = label;
+      box.classList.remove("is-busy");
+    });
   }
 
   function deleteItem() {
@@ -504,7 +525,12 @@
     $("#orders-meta").textContent = rows.length + " طلب · آخر تحديث " + new Date().toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" });
 
     if (!rows.length) {
-      list.appendChild(el("p", "empty", state.orderFilter === "new" ? "مفيش طلبات جديدة دلوقتي." : "مفيش طلبات في الحالة دي."));
+      var noOrdersAtAll = !state.orders.length;
+      var emptyMsg = noOrdersAtAll
+        ? "مفيش طلبات لسه. أي طلب يجي من الموقع هيظهر هنا لوحده، والصفحة بتحدّث نفسها كل ٢٠ ثانية."
+        : state.orderFilter === "new" ? "مفيش طلبات جديدة دلوقتي."
+        : "مفيش طلبات في الحالة دي.";
+      list.appendChild(el("p", "empty", emptyMsg));
       return;
     }
     rows.forEach(function (o) {

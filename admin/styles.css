@@ -158,6 +158,8 @@ code { background: var(--cream-2); padding: 1px 5px; border-radius: 5px; font-si
 }
 .chip:hover { background: var(--cream-2); }
 .chip.is-active { background: var(--ink); border-color: var(--ink); color: var(--cream); }
+.chip--warn { color: var(--danger); border-color: rgb(155 44 44 / 0.28); }
+.chip--warn.is-active { background: var(--danger); border-color: var(--danger); color: #fff; }
 .chip .chip__n { opacity: 0.65; font-weight: 600; margin-inline-start: 4px; }
 
 .search { margin-bottom: 10px; }
@@ -236,15 +238,54 @@ code { background: var(--cream-2); padding: 1px 5px; border-radius: 5px; font-si
 .sheet__actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding-top: 4px; }
 .sheet__actions .btn--danger { margin-inline-start: auto; }
 
-.photo-box { position: relative; border-radius: 14px; overflow: hidden; background: var(--cream-2); border: 1px solid var(--line); }
-.photo-box img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
-.photo-box__empty { aspect-ratio: 4 / 3; display: grid; place-items: center; color: var(--ink-soft); font-weight: 600; font-size: 0.9rem; }
-.photo-box__actions { position: absolute; inset-inline-start: 8px; bottom: 8px; display: flex; gap: 6px; }
-.photo-box__actions .btn { background: rgb(255 253 248 / 0.94); }
-.photo-box.is-busy::after {
-  content: "بيرفع…"; position: absolute; inset: 0; display: grid; place-items: center;
-  background: rgb(251 242 225 / 0.8); font-weight: 800;
+.photo-box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: clamp(190px, 32vh, 300px);
+  flex: 0 0 auto;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  overflow: hidden;
 }
+/* الصورة كاملة، من غير أي قص — ده أهم من إن الكادر يبقى مليان */
+.photo-box img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; display: block; border-radius: 8px; }
+.photo-box__empty { color: var(--ink-soft); font-weight: 600; font-size: 0.9rem; }
+.photo-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: -2px; }
+.photo-hint { font-size: 0.76rem; color: var(--ink-soft); flex: 1 1 180px; line-height: 1.45; }
+.photo-box.is-busy::after {
+  content: "بيرفع الصورة…"; position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgb(251 242 225 / 0.86); font-weight: 800; font-size: 0.95rem;
+}
+
+.switch-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: #fffdf8; border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 14px; font-weight: 700; font-size: 0.92rem; cursor: pointer;
+}
+.switch-row input { position: absolute; opacity: 0; width: 44px; height: 26px; margin: 0; cursor: pointer; }
+.switch-row .switch {
+  width: 44px; height: 26px; border-radius: 999px; background: var(--cream-2);
+  border: 1px solid var(--line); position: relative; transition: background 0.15s; display: block; flex: 0 0 auto;
+}
+.switch-row .switch::after {
+  content: ""; position: absolute; inset-inline-start: 3px; top: 3px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.2); transition: transform 0.15s;
+}
+.switch-row input:checked + .switch { background: var(--ok); }
+.switch-row input:checked + .switch::after { transform: translateX(-18px); }
+.switch-row input:focus-visible + .switch { box-shadow: 0 0 0 3px rgb(138 71 26 / 0.2); }
+
+.sheet__footer {
+  position: sticky; bottom: -22px; z-index: 2;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  margin: 2px -18px -22px; padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+  background: linear-gradient(to top, var(--cream) 78%, rgb(251 242 225 / 0.94));
+  border-top: 1px solid var(--line);
+}
+.sheet__footer .btn--danger { margin-inline-start: auto; }
 
 .sections-list { display: grid; gap: 8px; }
 .section-row {

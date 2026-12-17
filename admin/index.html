@@ -106,29 +106,28 @@
     <div class="sheet__grab" data-close></div>
     <h3 id="item-sheet-title">صنف</h3>
 
-    <div class="photo-box">
+    <div class="photo-box" id="photo-box">
       <img id="item-photo" alt="" hidden />
       <div id="item-photo-empty" class="photo-box__empty">مفيش صورة</div>
-      <div class="photo-box__actions">
-        <button type="button" class="btn btn--ghost btn--sm" id="photo-pick">اختيار صورة</button>
-        <button type="button" class="btn btn--ghost btn--sm" id="photo-clear" hidden>حذف الصورة</button>
-      </div>
+    </div>
+    <div class="photo-tools">
+      <button type="button" class="btn btn--ghost btn--sm" id="photo-pick">اختيار صورة</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="photo-clear" hidden>حذف الصورة</button>
+      <span class="photo-hint">الصورة بتظهر كاملة هنا. في الموقع بتتقطع على مقاس الكارت.</span>
       <input id="photo-input" type="file" accept="image/*" hidden />
     </div>
 
     <label class="field"><span>اسم الصنف</span><input id="f-name" required /></label>
     <label class="field"><span>القسم</span><select id="f-section"></select></label>
-    <div class="field-row">
-      <label class="field"><span>السعر (ج.م)</span><input id="f-price" type="number" min="0" step="0.5" inputmode="decimal" placeholder="سيبها فاضية = اسأل عن السعر" /></label>
-      <label class="field field--switch">
-        <span>متاح للطلب</span>
-        <input id="f-available" type="checkbox" />
-        <i class="switch" aria-hidden="true"></i>
-      </label>
-    </div>
+    <label class="field"><span>السعر (ج.م)</span><input id="f-price" type="number" min="0" step="0.5" inputmode="decimal" placeholder="سيبها فاضية = اسأل عن السعر" /></label>
+    <label class="switch-row">
+      <span>متاح للطلب</span>
+      <input id="f-available" type="checkbox" />
+      <i class="switch" aria-hidden="true"></i>
+    </label>
     <label class="field"><span>الوصف (اختياري)</span><textarea id="f-detail" rows="2" placeholder="مثال: بطاطس + عيش شامي + تومية"></textarea></label>
 
-    <div class="sheet__actions">
+    <div class="sheet__footer">
       <button type="submit" class="btn btn--primary" id="item-save">حفظ</button>
       <button type="button" class="btn btn--ghost" data-close>إلغاء</button>
       <button type="button" class="btn btn--danger btn--sm" id="item-delete" hidden>حذف الصنف</button>
