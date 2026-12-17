@@ -1,0 +1,22 @@
+.kz-gal .kz-gal__title {
+  margin: 0 0 clamp(16px, 2.1vw, 24px);
+  text-align: start;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .kz-gal__card.is-ready img {
+    transition: opacity .35s ease, transform .3s ease, filter .25s ease;
+  }
+  .kz-gal__card.is-ready:hover img {
+    transform: scale(1.05);
+    filter: brightness(1.09);
+  }
+  .kz-gal__card.is-ready:hover {
+    box-shadow: 0 8px 22px rgb(67 38 19 / .2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kz-gal__card.is-ready img { transition: none; }
+  .kz-gal__card.is-ready:hover img { transform: none; }
+}
