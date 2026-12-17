@@ -1,0 +1,69 @@
+@media (min-width: 960px) {
+  .kz-hero.kz-hero--poster {
+    min-height: clamp(500px, 72svh, 680px);
+    isolation: isolate;
+    background: #2a1a11;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__video {
+    position: absolute;
+    inset: 0;
+    grid-area: auto;
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+    object-fit: cover;
+    object-position: 50% 59%;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  /* Leave the desktop clip on its last frame without switching artwork. */
+  .kz-hero.kz-hero--poster .kz-hero__still { display: none; }
+  .kz-hero.kz-hero--poster::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: linear-gradient(to left, rgb(30 16 9 / .93) 0%, rgb(30 16 9 / .80) 33%, rgb(30 16 9 / .32) 51%, transparent 67%);
+  }
+  .kz-hero.kz-hero--poster .kz-hero__panel {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 10px 0;
+    color: #fff2dc;
+  }
+  .kz-hero__title-line { display: block; }
+  .kz-hero.kz-hero--poster .kz-hero__title { grid-area: 2 / 1; }
+  .kz-hero.kz-hero--poster .kz-hero__seal {
+    grid-area: 1 / 1;
+    align-self: start;
+    justify-self: center;
+    height: clamp(80px, 7vw, 92px);
+    max-width: none;
+    margin: 0;
+    transform: translateY(-5px);
+  }
+  .kz-hero.kz-hero--poster .kz-hero__sub { grid-column: 1 / -1; }
+  .kz-hero.kz-hero--poster .kz-hero__sub { color: #ffebd3; }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--primary {
+    background: #fbf2e1;
+    border-color: #fbf2e1;
+    color: #432613;
+    box-shadow: 0 10px 24px rgb(20 9 4 / .35);
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--primary:hover {
+    background: #fff;
+    border-color: #fff;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--ghost {
+    background: rgb(30 16 9 / .45);
+    border-color: rgb(255 242 220 / .65);
+    color: #fff2dc;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__cta .kz-btn--ghost:hover {
+    background: rgb(30 16 9 / .75);
+    border-color: #fff2dc;
+  }
+  .kz-hero.kz-hero--poster .kz-hero__play { inset-inline-start: auto; left: 36%; }
+  .kz-hero + .kz-feat { margin-block-start: calc(-1 * clamp(40px, 6vw, 64px)); padding-top: 32px; }
+}
