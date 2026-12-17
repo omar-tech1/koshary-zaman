@@ -1,0 +1,15 @@
+/* Keep the top of the portrait artwork intact when the video hands over. */
+@media (max-width: 959px) {
+  .kz-hero.kz-hero--poster .kz-hero__still {
+    box-sizing: border-box;
+    object-fit: cover !important;
+    object-position: center top !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .kz-hero.kz-hero--poster .kz-hero__still {
+    /* Account for the hero's upward offset without moving the copy panel. */
+    padding-block-start: var(--kz-pad, 16px);
+  }
+}
