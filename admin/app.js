@@ -504,6 +504,32 @@
     state.lastNew = n;
   }
 
+  /* طلب مكرر محتمل؟ نفس الموبايل ونفس الصنف أو أصناف متشابهة في آخر ٣٠ دقيقة.
+     بنعرضها كتلميح للأدمن بس — مفيش دمج أو رفض أوتوماتيك. */
+  var DUP_WINDOW_MS = 30 * 60 * 1000;
+  function dupOf(o, all) {
+    if (!o || !o.phone || !o.created_at) return null;
+    var phone = String(o.phone).replace(/\D/g, "");
+    if (!phone) return null;
+    var t = new Date(o.created_at).getTime();
+    if (!isFinite(t)) return null;
+    var mine = {};
+    (o.order_items || []).forEach(function (li) { mine[li.name] = true; });
+    var best = null;
+    (all || []).forEach(function (p) {
+      if (!p || p.id === o.id || !p.created_at) return;
+      if (String(p.phone || "").replace(/\D/g, "") !== phone) return;
+      var pt = new Date(p.created_at).getTime();
+      var dt = t - pt;
+      if (!isFinite(dt) || dt <= 0 || dt > DUP_WINDOW_MS) return;
+      var hit = false;
+      (p.order_items || []).forEach(function (li) { if (mine[li.name]) hit = true; });
+      if (!hit) return;
+      if (!best || dt < best.dt) best = { order: p, dt: dt };
+    });
+    return best;
+  }
+
   function renderOrders() {
     var chips = $("#order-filters");
     chips.textContent = "";
@@ -535,8 +561,28 @@
     }
     rows.forEach(function (o) {
       var card = el("article", "order-card" + (o.status === "new" ? " order-card--new" : ""));
+      card.id = "ord-" + o.id;
       var top = el("div", "order-card__top");
       top.appendChild(el("span", "order-card__ref", o.ref || "—"));
+      var dup = dupOf(o, state.orders);
+      if (dup) {
+        var mins = Math.max(1, Math.round(dup.dt / 60000));
+        var badge = el("button", "order-card__dup", "طلب مكرر محتمل؟ · " + (dup.order.ref || "") + " (من " + mins + " دقيقة)");
+        badge.type = "button";
+        badge.title = "نفس الموبايل ونفس صنف أو أكتر، والطلب اللي قبله لسه جديد";
+        badge.onclick = function () {
+          state.orderFilter = "all";
+          renderOrders();
+          setTimeout(function () {
+            var target = document.getElementById("ord-" + dup.order.id);
+            if (!target) return;
+            target.scrollIntoView({ block: "center", behavior: "smooth" });
+            target.classList.add("order-card--flash");
+            setTimeout(function () { target.classList.remove("order-card--flash"); }, 2400);
+          }, 80);
+        };
+        top.appendChild(badge);
+      }
       top.appendChild(el("span", "st " + (STATUS[o.status] || {}).cls, (STATUS[o.status] || {}).label || o.status));
       top.appendChild(el("span", "order-card__sum", money(o.subtotal)));
       card.appendChild(top);

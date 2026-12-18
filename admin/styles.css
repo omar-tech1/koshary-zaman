@@ -211,6 +211,20 @@ code { background: var(--cream-2); padding: 1px 5px; border-radius: 5px; font-si
 .order-card__lines span:last-child { margin-inline-start: auto; color: var(--ink-soft); white-space: nowrap; }
 .order-card__note { font-size: 0.85rem; background: var(--cream-2); border-radius: 10px; padding: 8px 10px; }
 .order-card__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.order-card__dup {
+  border: 1px solid var(--warn);
+  background: #fdf1e0;
+  color: var(--warn);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border-radius: 999px;
+  padding: 3px 10px;
+  cursor: pointer;
+  direction: ltr;
+}
+.order-card__dup:hover { background: #fbe4c6; }
+.order-card--flash { outline: 2px solid var(--warn); outline-offset: 2px; }
 .st { font-size: 0.72rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
 .st--new { background: rgb(138 71 26 / 0.14); color: var(--wood); }
 .st--preparing { background: rgb(191 163 121 / 0.3); color: #6b4c18; }
