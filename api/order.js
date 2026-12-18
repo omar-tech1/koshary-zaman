@@ -81,29 +81,29 @@ async function reprice(order) {
 }
 
 /* سجل الطلب — لو فشل، الطلب لسه بيوصل واتساب/تليجرام وبيتكتب في اللوج. */
-async function saveOrder(order, refs, deliveredVia) {
+async function saveOrder(order, key, deliveredVia) {
   if (!SB_URL || !SB_KEY) return null;
 
-  // ١) لو نفس الطلب اتحفظ في النافذة الأخيرة، ده تكرار مش طلب جديد.
+  // ١) نفس الطلب اتحفظ في آخر ٢٠ دقيقة؟ نرجّع نفس الصف ونفس رقم الطلب.
   try {
+    const since = new Date(Date.now() - DEDUPE_WINDOW_MS).toISOString();
     const found = await sb(
-      "/rest/v1/orders?select=id,ref&phone=eq." +
-        encodeURIComponent(order.phone) +
-        "&ref=in.(" +
-        encodeURIComponent(refs.id) +
-        "," +
-        encodeURIComponent(refs.prev) +
-        ")"
+      "/rest/v1/orders?select=id,ref&raw-%3E%3Ededupe_key=eq." +
+        encodeURIComponent(key) +
+        "&created_at=gte." +
+        encodeURIComponent(since) +
+        "&order=created_at.desc&limit=1"
     );
     if (found && found[0] && found[0].id) {
-      return { id: found[0].id, ref: found[0].ref || refs.id, reused: true };
+      return { id: found[0].id, ref: found[0].ref || "", reused: true };
     }
   } catch (e) {
-    // الفحص فشل: نكمل ونحفظ عادي
+    // الفحص فشل (أو العمود لسه مش موجود): نكمل ونحفظ عادي
+    console.log(JSON.stringify({ kz_dedupe_check_failed: String((e && e.message) || e) }));
   }
 
   const row = {
-    ref: refs.id,
+    ref: randomRef(),
     customer_name: order.name,
     phone: order.phone,
     mode: order.mode,
@@ -112,11 +112,11 @@ async function saveOrder(order, refs, deliveredVia) {
     notes: order.notes || null,
     subtotal: order.total,
     delivered_via: deliveredVia || null,
-    raw: { lines: order.lines, at: stamp() },
+    raw: { lines: order.lines, at: stamp(), dedupe_key: key },
   };
 
   let saved;
-  let usedRef = refs.id;
+  let usedRef = row.ref;
   try {
     saved = await sb("/rest/v1/orders?select=id,ref", {
       method: "POST",
@@ -124,16 +124,21 @@ async function saveOrder(order, refs, deliveredVia) {
       headers: { prefer: "return=representation" },
     });
   } catch (e) {
-    // لو الرقم اترفض لتكراره: يا إما نفس الطلب اتحفظ في نفس اللحظة، يا إما تصادم أرقام.
+    // الرقم اترفض لتكراره: يا إما نفس الطلب اتحفظ في نفس اللحظة، يا إما تصادم أرقام.
     if (/409|duplicate|23505/i.test(String((e && e.message) || e))) {
+      const since2 = new Date(Date.now() - DEDUPE_WINDOW_MS).toISOString();
       const again = await sb(
-        "/rest/v1/orders?select=id,ref&ref=eq." + encodeURIComponent(refs.id)
+        "/rest/v1/orders?select=id,ref&raw-%3E%3Ededupe_key=eq." +
+          encodeURIComponent(key) +
+          "&created_at=gte." +
+          encodeURIComponent(since2) +
+          "&order=created_at.desc&limit=1"
       ).catch(() => null);
       if (again && again[0] && again[0].id) {
-        return { id: again[0].id, ref: again[0].ref || refs.id, reused: true };
+        return { id: again[0].id, ref: again[0].ref || "", reused: true };
       }
-      usedRef = randomRef();
-      row.ref = usedRef;
+      row.ref = randomRef();
+      usedRef = row.ref;
       saved = await sb("/rest/v1/orders?select=id,ref", {
         method: "POST",
         body: JSON.stringify(row),
@@ -199,13 +204,13 @@ function stamp() {
 
 const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-/* رقم الطلب مش عشوائي: بيتحسب من محتوى الطلب + نافذة زمنية ٥ دقايق.
-   يعني نفس العميل لو داس "جرب تاني" بعد ما الطلب اتحفظ، بياخد نفس الرقم
-   ومبيتعملش صف جديد. طلب جديد بنفس المحتوى بعد النافذة بياخد رقم جديد. */
-const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
+/* نافذة التكرار: نفس الطلب من نفس الموبايل خلال ٢٠ دقيقة = نفس الطلب،
+   مش طلب جديد. المفتاح بيتحسب من محتوى الطلب، والفحص بيتم على وقت الحفظ
+   نفسه (created_at) عشان النافذة تبقى ٢٠ دقيقة بالظبط من غير ما تتأثر
+   بحدود الساعة أو بتقسيم الوقت. */
+const DEDUPE_WINDOW_MS = 20 * 60 * 1000;
 
-function refFor(order, backMs) {
-  const bucket = Math.floor((Date.now() - (backMs || 0)) / DEDUPE_WINDOW_MS);
+function dedupeKey(order) {
   const basis = [
     order.phone,
     order.mode,
@@ -214,12 +219,8 @@ function refFor(order, backMs) {
     order.notes,
     order.total,
     order.lines.map((l) => l.qty + "x" + l.name + "@" + l.price).join(","),
-    bucket,
   ].join("|");
-  const h = crypto.createHash("sha256").update(basis).digest();
-  let s = "";
-  for (let i = 0; i < 5; i++) s += REF_ALPHABET[h[i] % REF_ALPHABET.length];
-  return "KZ-" + s;
+  return crypto.createHash("sha256").update(basis).digest("hex").slice(0, 40);
 }
 
 function randomRef() {
@@ -516,19 +517,19 @@ module.exports = async function handler(req, res) {
   order.lines = priced.lines;
   order.total = priced.total;
 
-  const refs = { id: refFor(order, 0), prev: refFor(order, DEDUPE_WINDOW_MS) };
+  const key = dedupeKey(order);
 
   // الحفظ الأول: الطلب يبقى محفوظ في الداتابيز قبل أي محاولة إرسال.
   // الإرسال (واتساب/تليجرام) ممكن ياخد ثواني أو يفشل، ومينفعش يفشل الطلب نفسه.
   let savedOrder = null;
   let saveError = null;
   try {
-    savedOrder = await saveOrder(order, refs, null);
+    savedOrder = await saveOrder(order, key, null);
   } catch (e) {
     saveError = String((e && e.message) || e);
   }
   const saved = Boolean(savedOrder && savedOrder.id);
-  const id = (savedOrder && savedOrder.ref) || refs.id;
+  const id = (savedOrder && savedOrder.ref) || randomRef();
   const text = buildText(order, id);
 
   const primaryIsTelegram = TRANSPORT === "telegram";
