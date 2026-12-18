@@ -56,28 +56,48 @@ async function sb(p, init) {
   }
 }
 
-/* السعر والاسم بيتقروا من الداتابيز، مش من المتصفح. */
-async function reprice(order) {
-  if (!SB_URL || !SB_KEY) return { lines: order.lines, total: order.total, source: "client" };
-  const ids = order.lines.map((l) => l.id).filter(Boolean);
-  if (!ids.length) return { lines: order.lines, total: order.total, source: "client" };
-  const rows = await sb(
-    "/rest/v1/menu_items?select=id,name,price,available&id=in.(" + ids.map(encodeURIComponent).join(",") + ")"
-  );
-  const byId = new Map((rows || []).map((r) => [r.id, r]));
-  const off = [];
-  const lines = order.lines.map((l) => {
-    const r = l.id ? byId.get(l.id) : null;
-    if (!r) return l; // مش موجود في الداتابيز: نسيب اللي العميل بعته بدل ما نضيع الطلب
-    if (r.available === false) {
-      off.push(r.name);
-      return l;
+/* السعر والاسم والحالة بيتقروا من الداتابيز، مش من المتصفح.
+   المتصفح بيبعت الـ id والكمية؛ لو الـ id مش موجود (صفحة قديمة) بنطابق بالاسم.
+   أي صنف مش موجود أو مش متاح = الطلب بيترفض برسالة عربية. */
+function normName(v) {
+  return String(v == null ? "" : v).replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+async function priceFromDb(order) {
+  const rows = await sb("/rest/v1/menu_items?select=id,name,price,available");
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const byId = new Map();
+  const byName = new Map();
+  for (const r of rows) {
+    if (r && r.id != null) byId.set(String(r.id), r);
+    const k = normName(r && r.name);
+    if (k && !byName.has(k)) byName.set(k, r);
+  }
+  const missing = [];
+  const lines = [];
+  let total = 0;
+  for (const l of order.lines) {
+    const row = (l.id && byId.get(String(l.id))) || byName.get(normName(l.name)) || null;
+    if (!row) {
+      missing.push(l.name);
+      continue;
     }
-    const price = r.price == null ? l.price : Number(r.price);
-    return { id: l.id, name: r.name, qty: l.qty, price, lineTotal: price * l.qty };
-  });
-  if (off.length) return { unavailable: off };
-  return { lines, total: lines.reduce((s, l) => s + l.lineTotal, 0), source: "db" };
+    if (row.available === false) {
+      missing.push(row.name);
+      continue;
+    }
+    const price = Number(row.price);
+    if (!Number.isFinite(price) || price < 0) {
+      missing.push(row.name);
+      continue;
+    }
+    const lineTotal = price * l.qty;
+    total += lineTotal;
+    lines.push({ id: row.id, name: row.name, qty: l.qty, price, lineTotal });
+  }
+  if (missing.length) return { unavailable: [...new Set(missing)] };
+  if (!lines.length) return null;
+  return { lines, total, source: "db" };
 }
 
 /* سجل الطلب — لو فشل، الطلب لسه بيوصل واتساب/تليجرام وبيتكتب في اللوج. */
@@ -255,10 +275,11 @@ function normalise(raw) {
   let total = 0;
   for (const it of items) {
     const qty = Math.trunc(Number(it && it.qty));
-    const price = Number(it && it.price);
     const itemName = clean(it && it.name, 80);
     if (!itemName || !Number.isFinite(qty) || qty < 1 || qty > 99) continue;
-    if (!Number.isFinite(price) || price < 0 || price > 5000) continue;
+    // سعر المتصفح مش مصدر ثقة: بناخده للفحص بس، والسعر الحقيقي من الداتابيز.
+    const sentPrice = Number(it && it.price);
+    const price = Number.isFinite(sentPrice) && sentPrice >= 0 && sentPrice <= 5000 ? sentPrice : 0;
     const lineTotal = qty * price;
     total += lineTotal;
     lines.push({ id: clean(it && it.id, 40) || null, name: itemName, qty, price, lineTotal });
@@ -469,8 +490,10 @@ module.exports = async function handler(req, res) {
     return;
   }
 
+  const xff = (req.headers["x-forwarded-for"] || "").toString().split(",").map((x) => x.trim()).filter(Boolean);
   const ip =
-    (req.headers["x-forwarded-for"] || "").toString().split(",")[0].trim() ||
+    (req.headers["x-real-ip"] || "").toString().trim() ||
+    xff[xff.length - 1] ||
     (req.socket && req.socket.remoteAddress) ||
     "unknown";
   if (limited(ip)) {
@@ -503,19 +526,55 @@ module.exports = async function handler(req, res) {
     return;
   }
 
-  let priced;
+  let priced = null;
   try {
-    priced = await reprice(order);
+    priced = await priceFromDb(order);
   } catch (e) {
-    priced = { lines: order.lines, total: order.total, source: "client" };
-    console.log(JSON.stringify({ kz_reprice_failed: String((e && e.message) || e) }));
+    console.log(JSON.stringify({ kz_pricing_failed: String((e && e.message) || e) }));
   }
-  if (priced.unavailable && priced.unavailable.length) {
-    res.status(409).json({ ok: false, error: "item_unavailable", items: priced.unavailable });
+  if (priced && priced.unavailable && priced.unavailable.length) {
+    const list = priced.unavailable.join("، ");
+    res.status(409).json({
+      ok: false,
+      error: "item_unavailable",
+      items: priced.unavailable,
+      message: "الأصناف دي مش متاحة دلوقتي: " + list + ". شيلها من السلة وجرب تاني، أو كلمنا على " + HOTLINE + ".",
+    });
     return;
   }
-  order.lines = priced.lines;
-  order.total = priced.total;
+
+  if (priced && priced.lines && priced.lines.length) {
+    // السعر والإجمالي من الداتابيز. أي فرق عن اللي المتصفح بعته بيتسجل في اللوج.
+    const sentItems = Array.isArray(raw.items) ? raw.items : [];
+    const sentTotal = Number(raw.total);
+    const diffs = [];
+    for (const it of sentItems) {
+      const nm = clean(it && it.name, 80);
+      const sent = Number(it && it.price);
+      const mine = priced.lines.find((l) => normName(l.name) === normName(nm));
+      if (mine && Number.isFinite(sent) && sent !== mine.price) {
+        diffs.push({ name: nm, sent, db: mine.price });
+      }
+    }
+    const totalMismatch = Number.isFinite(sentTotal) && sentTotal !== priced.total;
+    if (diffs.length || totalMismatch) {
+      console.log(
+        JSON.stringify({
+          kz_price_mismatch: {
+            phone: order.phone,
+            sent_total: Number.isFinite(sentTotal) ? sentTotal : null,
+            db_total: priced.total,
+            lines: diffs,
+          },
+        })
+      );
+    }
+    order.lines = priced.lines;
+    order.total = priced.total;
+  } else {
+    // الداتابيز مش متاحة: بنكمل بأسعار المتصفح، وبنكتب ده صريح في اللوج
+    console.log(JSON.stringify({ kz_pricing_db_unavailable: true, client_total: order.total }));
+  }
 
   const key = dedupeKey(order);
 
