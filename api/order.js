@@ -392,6 +392,7 @@ async function sendWhatsApp(text) {
 
 let cachedChatId = "";
 let lastUpdateDiag = "not attempted";
+let meDiagDone = false;
 
 async function telegramChatId() {
   if (cachedChatId) return cachedChatId;
@@ -417,6 +418,22 @@ async function telegramChatId() {
     }
   } catch {
     lastUpdateDiag = `getUpdates ${r.status} unparseable`;
+  }
+  // مفيش chat id: بنسجل اسم البوت مرة واحدة، عشان يبان بالظبط أنهي بوت
+  // لازم صاحب المطعم يفتحه ويبعتله رسالة (تليجرام مبيسمحش للبوت يبدأ محادثة).
+  if (!meDiagDone) {
+    meDiagDone = true;
+    try {
+      const me = await withTimeout(`https://api.telegram.org/bot${token}/getMe`, { method: "GET" }, TG_TIMEOUT_MS);
+      const mj = JSON.parse(me.text);
+      if (mj && mj.ok && mj.result && mj.result.username) {
+        lastUpdateDiag += ` bot=@${mj.result.username}`;
+      } else {
+        lastUpdateDiag += ` getMe ${me.status}`;
+      }
+    } catch {
+      lastUpdateDiag += " getMe failed";
+    }
   }
   return "";
 }
