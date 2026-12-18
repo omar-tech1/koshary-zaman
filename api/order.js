@@ -1,5 +1,7 @@
 "use strict";
 
+const crypto = require("crypto");
+
 /**
  * كشري زمان — order intake.
  *
@@ -79,10 +81,29 @@ async function reprice(order) {
 }
 
 /* سجل الطلب — لو فشل، الطلب لسه بيوصل واتساب/تليجرام وبيتكتب في اللوج. */
-async function saveOrder(order, id, deliveredVia) {
+async function saveOrder(order, refs, deliveredVia) {
   if (!SB_URL || !SB_KEY) return null;
+
+  // ١) لو نفس الطلب اتحفظ في النافذة الأخيرة، ده تكرار مش طلب جديد.
+  try {
+    const found = await sb(
+      "/rest/v1/orders?select=id,ref&phone=eq." +
+        encodeURIComponent(order.phone) +
+        "&ref=in.(" +
+        encodeURIComponent(refs.id) +
+        "," +
+        encodeURIComponent(refs.prev) +
+        ")"
+    );
+    if (found && found[0] && found[0].id) {
+      return { id: found[0].id, ref: found[0].ref || refs.id, reused: true };
+    }
+  } catch (e) {
+    // الفحص فشل: نكمل ونحفظ عادي
+  }
+
   const row = {
-    ref: id,
+    ref: refs.id,
     customer_name: order.name,
     phone: order.phone,
     mode: order.mode,
@@ -93,11 +114,36 @@ async function saveOrder(order, id, deliveredVia) {
     delivered_via: deliveredVia || null,
     raw: { lines: order.lines, at: stamp() },
   };
-  const saved = await sb("/rest/v1/orders?select=id", {
-    method: "POST",
-    body: JSON.stringify(row),
-    headers: { prefer: "return=representation" },
-  });
+
+  let saved;
+  let usedRef = refs.id;
+  try {
+    saved = await sb("/rest/v1/orders?select=id,ref", {
+      method: "POST",
+      body: JSON.stringify(row),
+      headers: { prefer: "return=representation" },
+    });
+  } catch (e) {
+    // لو الرقم اترفض لتكراره: يا إما نفس الطلب اتحفظ في نفس اللحظة، يا إما تصادم أرقام.
+    if (/409|duplicate|23505/i.test(String((e && e.message) || e))) {
+      const again = await sb(
+        "/rest/v1/orders?select=id,ref&ref=eq." + encodeURIComponent(refs.id)
+      ).catch(() => null);
+      if (again && again[0] && again[0].id) {
+        return { id: again[0].id, ref: again[0].ref || refs.id, reused: true };
+      }
+      usedRef = randomRef();
+      row.ref = usedRef;
+      saved = await sb("/rest/v1/orders?select=id,ref", {
+        method: "POST",
+        body: JSON.stringify(row),
+        headers: { prefer: "return=representation" },
+      });
+    } else {
+      throw e;
+    }
+  }
+
   const orderId = saved && saved[0] && saved[0].id;
   if (!orderId) return null;
   try {
@@ -117,7 +163,7 @@ async function saveOrder(order, id, deliveredVia) {
     // الطلب نفسه محفوظ؛ سطور الأصناف بس هي اللي فشلت
     console.log(JSON.stringify({ kz_order_items_failed: String((e && e.message) || e) }));
   }
-  return orderId;
+  return { id: orderId, ref: usedRef, reused: false };
 }
 
 const hits = new Map();
@@ -152,7 +198,31 @@ function stamp() {
 }
 
 const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-function ref() {
+
+/* رقم الطلب مش عشوائي: بيتحسب من محتوى الطلب + نافذة زمنية ٥ دقايق.
+   يعني نفس العميل لو داس "جرب تاني" بعد ما الطلب اتحفظ، بياخد نفس الرقم
+   ومبيتعملش صف جديد. طلب جديد بنفس المحتوى بعد النافذة بياخد رقم جديد. */
+const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
+
+function refFor(order, backMs) {
+  const bucket = Math.floor((Date.now() - (backMs || 0)) / DEDUPE_WINDOW_MS);
+  const basis = [
+    order.phone,
+    order.mode,
+    order.branch,
+    order.address,
+    order.notes,
+    order.total,
+    order.lines.map((l) => l.qty + "x" + l.name + "@" + l.price).join(","),
+    bucket,
+  ].join("|");
+  const h = crypto.createHash("sha256").update(basis).digest();
+  let s = "";
+  for (let i = 0; i < 5; i++) s += REF_ALPHABET[h[i] % REF_ALPHABET.length];
+  return "KZ-" + s;
+}
+
+function randomRef() {
   let s = "";
   for (let i = 0; i < 5; i++) s += REF_ALPHABET[Math.floor(Math.random() * REF_ALPHABET.length)];
   return "KZ-" + s;
@@ -429,7 +499,19 @@ module.exports = async function handler(req, res) {
   order.lines = priced.lines;
   order.total = priced.total;
 
-  const id = ref();
+  const refs = { id: refFor(order, 0), prev: refFor(order, DEDUPE_WINDOW_MS) };
+
+  // الحفظ الأول: الطلب يبقى محفوظ في الداتابيز قبل أي محاولة إرسال.
+  // الإرسال (واتساب/تليجرام) ممكن ياخد ثواني أو يفشل، ومينفعش يفشل الطلب نفسه.
+  let savedOrder = null;
+  let saveError = null;
+  try {
+    savedOrder = await saveOrder(order, refs, null);
+  } catch (e) {
+    saveError = String((e && e.message) || e);
+  }
+  const saved = Boolean(savedOrder && savedOrder.id);
+  const id = (savedOrder && savedOrder.ref) || refs.id;
   const text = buildText(order, id);
 
   const primaryIsTelegram = TRANSPORT === "telegram";
@@ -452,12 +534,20 @@ module.exports = async function handler(req, res) {
 
   const delivered = primary.ok || Boolean(fallback && fallback.ok);
 
-  let orderId = null;
-  let saveError = null;
-  try {
-    orderId = await saveOrder(order, id, primary.ok ? primary.channel : fallback && fallback.ok ? fallback.channel : null);
-  } catch (e) {
-    saveError = String((e && e.message) || e);
+  const orderId = savedOrder ? savedOrder.id : null;
+  const via = primary.ok ? primary.channel : fallback && fallback.ok ? fallback.channel : null;
+
+  // نسجّل قناة الإرسال على الطلب لو الإرسال نجح (بعد الحفظ)
+  if (orderId && via) {
+    try {
+      await sb("/rest/v1/orders?id=eq." + encodeURIComponent(orderId), {
+        method: "PATCH",
+        body: JSON.stringify({ delivered_via: via }),
+        headers: { prefer: "return=minimal" },
+      });
+    } catch (e) {
+      console.log(JSON.stringify({ kz_delivered_via_failed: String((e && e.message) || e) }));
+    }
   }
 
   // One durable line per order: the order itself plus how delivery went.
@@ -481,11 +571,17 @@ module.exports = async function handler(req, res) {
     })
   );
 
-  res.status(delivered ? 200 : 502).json({
-    ok: delivered,
+  // الطلب محفوظ = الطلب وصل. فشل إشعار واتساب/تليجرام بيتسجل في اللوج
+  // وبينزل على لوحة التحكم، ومينفعش يبان للعميل كأن الطلب ضاع.
+  const ok = saved || delivered;
+  res.status(ok ? 200 : 502).json({
+    ok,
     id,
     ref: id,
     order_id: orderId,
-    via: primary.ok ? primary.channel : fallback && fallback.ok ? fallback.channel : null,
+    saved,
+    notified: delivered,
+    via,
+    duplicate: Boolean(savedOrder && savedOrder.reused),
   });
 };
