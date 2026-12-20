@@ -456,7 +456,13 @@ async function logSeenChatsOnce() {
         seen.push({ id: String(c.id), type: c.type || null });
       }
     }
-    console.log(JSON.stringify({ kz_tg_chats_seen: { count: seen.length, chats: seen } }));
+    let bot = null;
+    try {
+      const me = await withTimeout(`https://api.telegram.org/bot${token}/getMe`, { method: "GET" }, TG_TIMEOUT_MS);
+      const mj = JSON.parse(me.text);
+      if (mj && mj.ok && mj.result && mj.result.username) bot = "@" + mj.result.username;
+    } catch {}
+    console.log(JSON.stringify({ kz_tg_chats_seen: { bot, count: seen.length, chats: seen } }));
   } catch (e) {
     console.log(JSON.stringify({ kz_tg_chats_seen_failed: String((e && e.message) || e) }));
   }
@@ -481,6 +487,8 @@ async function sendTelegram(text) {
   } catch {
     ok = false;
   }
+  // لو الإرسال فشل (زي "chat not found"): بنسجل الشاتات اللي كلمت البوت مرة واحدة للتشخيص
+  if (!ok) await logSeenChatsOnce();
   return { ok, channel: "telegram", status: r.status, messageId, reason: ok ? undefined : r.text.slice(0, 200) };
 }
 
