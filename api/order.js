@@ -414,8 +414,11 @@ async function sendWhatsApp(text) {
 
 let cachedChatId = "";
 let lastUpdateDiag = "not attempted";
-let meDiagDone = false;
+let seenChatsDiagDone = false;
 
+/* إشعارات الطلبات بتروح على TG_CHAT_ID وبس، ومفيش أي بديل.
+   قبل كده كان الكود بياخد رقم آخر واحد كلّم البوت، يعني أي حد يبعت للبوت
+   كلمة يبقى هو اللي يستقبل طلبات المطعم بدل صاحب المطعم. */
 async function telegramChatId() {
   if (cachedChatId) return cachedChatId;
   const fromEnv = String(process.env.TG_CHAT_ID || "").trim();
@@ -423,41 +426,40 @@ async function telegramChatId() {
     cachedChatId = fromEnv;
     return cachedChatId;
   }
-  // No chat id configured: take it from whoever last messaged the bot.
+  lastUpdateDiag = "TG_CHAT_ID is not set";
+  console.log(
+    JSON.stringify({
+      kz_tg_chat_id_missing: true,
+      hint: "set TG_CHAT_ID to the shop owner's Telegram chat id; orders are not sent to Telegram until it is set",
+    })
+  );
+  await logSeenChatsOnce();
+  return "";
+}
+
+/* تشخيص فقط: بيسجل أرقام الشاتات اللي كلمت البوت، عشان يبان رقم صاحب المطعم.
+   الأرقام دي مش بتستخدم كهدف للإشعارات — الهدف هو TG_CHAT_ID بس. */
+async function logSeenChatsOnce() {
+  if (seenChatsDiagDone) return;
+  seenChatsDiagDone = true;
   const token = process.env.TG_BOT_TOKEN;
-  if (!token) return "";
-  const r = await withTimeout(`https://api.telegram.org/bot${token}/getUpdates?limit=20`, { method: "GET" }, TG_TIMEOUT_MS);
+  if (!token) return;
   try {
+    const r = await withTimeout(`https://api.telegram.org/bot${token}/getUpdates?limit=20`, { method: "GET" }, TG_TIMEOUT_MS);
     const j = JSON.parse(r.text);
     const ups = Array.isArray(j.result) ? j.result : [];
-    lastUpdateDiag = `getUpdates ${r.status} ok=${j.ok} updates=${ups.length}${j.description ? " desc=" + String(j.description).slice(0, 60) : ""}`;
-    for (let i = ups.length - 1; i >= 0; i--) {
-      const m = ups[i].message || ups[i].edited_message || ups[i].channel_post;
-      if (m && m.chat && m.chat.id) {
-        cachedChatId = String(m.chat.id);
-        return cachedChatId;
+    const seen = [];
+    for (const u of ups) {
+      const m = u.message || u.edited_message || u.channel_post || u.my_chat_member;
+      const c = m && m.chat;
+      if (c && c.id != null && !seen.some((x) => x.id === String(c.id))) {
+        seen.push({ id: String(c.id), type: c.type || null });
       }
     }
-  } catch {
-    lastUpdateDiag = `getUpdates ${r.status} unparseable`;
+    console.log(JSON.stringify({ kz_tg_chats_seen: { count: seen.length, chats: seen } }));
+  } catch (e) {
+    console.log(JSON.stringify({ kz_tg_chats_seen_failed: String((e && e.message) || e) }));
   }
-  // مفيش chat id: بنسجل اسم البوت مرة واحدة، عشان يبان بالظبط أنهي بوت
-  // لازم صاحب المطعم يفتحه ويبعتله رسالة (تليجرام مبيسمحش للبوت يبدأ محادثة).
-  if (!meDiagDone) {
-    meDiagDone = true;
-    try {
-      const me = await withTimeout(`https://api.telegram.org/bot${token}/getMe`, { method: "GET" }, TG_TIMEOUT_MS);
-      const mj = JSON.parse(me.text);
-      if (mj && mj.ok && mj.result && mj.result.username) {
-        lastUpdateDiag += ` bot=@${mj.result.username}`;
-      } else {
-        lastUpdateDiag += ` getMe ${me.status}`;
-      }
-    } catch {
-      lastUpdateDiag += " getMe failed";
-    }
-  }
-  return "";
 }
 
 async function sendTelegram(text) {
