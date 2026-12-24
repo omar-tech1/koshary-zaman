@@ -40,14 +40,36 @@ const MAX_BODY = 16 * 1024;
 const SB_URL = String(process.env.SUPABASE_URL || "").replace(/\/+$/, "");
 const SB_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 
+/* كل استدعاء لـSupabase ليه سقف وقت. من غيره، لو Supabase علّق، الفانكشن
+   بيقف لحد ما فيرسل يقتله (١٠ ثواني افتراضي) والطلب يضيع من غير ما يتسجل
+   ومن غير ما إشعار يتبعت. السقف هنا عشان كل مرحلة تفشل بسرعة وتكمّل. */
+const SB_TIMEOUT_MS = Number(process.env.KZ_SB_TIMEOUT_MS) || 2500;
+
 async function sb(p, init) {
   init = init || {};
   const headers = Object.assign(
     { apikey: SB_KEY, authorization: "Bearer " + SB_KEY, "content-type": "application/json" },
     init.headers || {}
   );
-  const r = await fetch(SB_URL + p, { method: init.method || "GET", headers, body: init.body });
-  const text = await r.text();
+  const ms = Number(init.timeoutMs) > 0 ? Number(init.timeoutMs) : SB_TIMEOUT_MS;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  let r;
+  let text = "";
+  try {
+    r = await fetch(SB_URL + p, {
+      method: init.method || "GET",
+      headers,
+      body: init.body,
+      signal: ctl.signal,
+    });
+    text = await r.text();
+  } catch (e) {
+    const aborted = e && (e.name === "AbortError" || /abort/i.test(String((e && e.message) || "")));
+    throw new Error(aborted ? "supabase timeout " + ms + "ms " + p : "supabase fetch failed " + String((e && e.message) || e));
+  } finally {
+    clearTimeout(timer);
+  }
   if (!r.ok) throw new Error("supabase " + r.status + " " + String(text).slice(0, 160));
   try {
     return text ? JSON.parse(text) : null;
@@ -112,7 +134,8 @@ async function saveOrder(order, key, deliveredVia) {
         encodeURIComponent(key) +
         "&created_at=gte." +
         encodeURIComponent(since) +
-        "&order=created_at.desc&limit=1"
+        "&order=created_at.desc&limit=1",
+      { timeoutMs: 1500 }
     );
     if (found && found[0] && found[0].id) {
       return { id: found[0].id, ref: found[0].ref || "", reused: true };
@@ -142,6 +165,7 @@ async function saveOrder(order, key, deliveredVia) {
       method: "POST",
       body: JSON.stringify(row),
       headers: { prefer: "return=representation" },
+      timeoutMs: 3000,
     });
   } catch (e) {
     // الرقم اترفض لتكراره: يا إما نفس الطلب اتحفظ في نفس اللحظة، يا إما تصادم أرقام.
@@ -163,6 +187,7 @@ async function saveOrder(order, key, deliveredVia) {
         method: "POST",
         body: JSON.stringify(row),
         headers: { prefer: "return=representation" },
+        timeoutMs: 3000,
       });
     } else {
       throw e;
@@ -492,7 +517,13 @@ async function sendTelegram(text) {
   return { ok, channel: "telegram", status: r.status, messageId, reason: ok ? undefined : r.text.slice(0, 200) };
 }
 
+/* سقف الوقت الكلي قبل قناة الاحتياطي. الأسوأ: 2.5 تسعير + 1.5 تكرار +
+   3 حفظ + 3 سطور + 3.5 تليجرام ≈ 13.5 ثانية، وبعدها بنسيب الاحتياطي
+   لو عدّينا 15 ثانية. maxDuration في vercel.json = 30. */
+const FALLBACK_BUDGET_MS = 15000;
+
 module.exports = async function handler(req, res) {
+  const t0 = Date.now();
   res.setHeader("cache-control", "no-store");
 
   if (req.method !== "POST") {
@@ -609,8 +640,11 @@ module.exports = async function handler(req, res) {
     primary = { ok: false, channel: TRANSPORT, reason: String((e && e.message) || e) };
   }
 
+  // لو الوقت اللي فات خلاص قرب من سقف الفانكشن، بنسيب قناة الاحتياطي
+  // عشان الرد يطلع للعميل بدل ما الفانكشن تتقتل قبل ما ترد.
+  const spent = Date.now() - t0;
   let fallback = null;
-  if (!primary.ok) {
+  if (!primary.ok && spent < FALLBACK_BUDGET_MS) {
     try {
       fallback = primaryIsTelegram ? await sendWhatsApp(text) : await sendTelegram(text);
     } catch (e) {
@@ -670,5 +704,8 @@ module.exports = async function handler(req, res) {
     notified: delivered,
     via,
     duplicate: Boolean(savedOrder && savedOrder.reused),
+    message: ok
+      ? undefined
+      : "الطلب ما وصلش. جرب تاني، أو كلمنا على " + HOTLINE + " ونعملك الطلب على التليفون.",
   });
 };
