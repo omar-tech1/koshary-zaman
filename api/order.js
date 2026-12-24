@@ -85,8 +85,22 @@ function normName(v) {
   return String(v == null ? "" : v).replace(/\s+/g, " ").trim().toLowerCase();
 }
 
-async function priceFromDb(order) {
+/* المنيو بيتقري مرة واحدة لكل نسخة من الفانكشن وبيتخزن في الميموري
+   لمدة قصيرة، بدل ما نضرب Supabase في كل أوردر. لو صنف مش لاقيه،
+   بنجبر تحديث مرة واحدة قبل ما نرفض الطلب. */
+const MENU_TTL_MS = 60 * 1000;
+let MENU_CACHE = { at: 0, rows: null };
+
+async function menuRows(force) {
+  const now = Date.now();
+  if (!force && MENU_CACHE.rows && now - MENU_CACHE.at < MENU_TTL_MS) return MENU_CACHE.rows;
   const rows = await sb("/rest/v1/menu_items?select=id,name,price,available");
+  if (Array.isArray(rows) && rows.length) MENU_CACHE = { at: now, rows };
+  return rows;
+}
+
+async function priceFromDb(order, force) {
+  const rows = await menuRows(force);
   if (!Array.isArray(rows) || !rows.length) return null;
   const byId = new Map();
   const byName = new Map();
@@ -122,28 +136,12 @@ async function priceFromDb(order) {
   return { lines, total, source: "db" };
 }
 
-/* سجل الطلب — لو فشل، الطلب لسه بيوصل واتساب/تليجرام وبيتكتب في اللوج. */
-async function saveOrder(order, key, deliveredVia) {
+/* سجل الطلب — لو فشل، الطلب لسه بيوصل واتساب/تليجرام وبيتكتب في اللوج.
+   مفيش فحص تكرار قبل الحفظ: المفتاح اللي جاي من الواجهة بيتحفظ مع الصف،
+   والفهرس الفريد على raw->>idempotency_key هو اللي بيمنع التكرار، فالتكرار
+   بيكلف صفر استدعاءات زيادة في الحالة العادية. */
+async function saveOrder(order, idemKey) {
   if (!SB_URL || !SB_KEY) return null;
-
-  // ١) نفس الطلب اتحفظ في آخر ٢٠ دقيقة؟ نرجّع نفس الصف ونفس رقم الطلب.
-  try {
-    const since = new Date(Date.now() - DEDUPE_WINDOW_MS).toISOString();
-    const found = await sb(
-      "/rest/v1/orders?select=id,ref&raw-%3E%3Ededupe_key=eq." +
-        encodeURIComponent(key) +
-        "&created_at=gte." +
-        encodeURIComponent(since) +
-        "&order=created_at.desc&limit=1",
-      { timeoutMs: 1500 }
-    );
-    if (found && found[0] && found[0].id) {
-      return { id: found[0].id, ref: found[0].ref || "", reused: true };
-    }
-  } catch (e) {
-    // الفحص فشل (أو العمود لسه مش موجود): نكمل ونحفظ عادي
-    console.log(JSON.stringify({ kz_dedupe_check_failed: String((e && e.message) || e) }));
-  }
 
   const row = {
     ref: randomRef(),
@@ -154,66 +152,62 @@ async function saveOrder(order, key, deliveredVia) {
     address: order.address || null,
     notes: order.notes || null,
     subtotal: order.total,
-    delivered_via: deliveredVia || null,
-    raw: { lines: order.lines, at: stamp(), dedupe_key: key },
+    delivered_via: null,
+    raw: { lines: order.lines, at: stamp(), idempotency_key: idemKey || null },
   };
 
-  let saved;
-  let usedRef = row.ref;
-  try {
-    saved = await sb("/rest/v1/orders?select=id,ref", {
+  const insert = () =>
+    sb("/rest/v1/orders?select=id,ref", {
       method: "POST",
       body: JSON.stringify(row),
       headers: { prefer: "return=representation" },
       timeoutMs: 3000,
     });
-  } catch (e) {
-    // الرقم اترفض لتكراره: يا إما نفس الطلب اتحفظ في نفس اللحظة، يا إما تصادم أرقام.
-    if (/409|duplicate|23505/i.test(String((e && e.message) || e))) {
-      const since2 = new Date(Date.now() - DEDUPE_WINDOW_MS).toISOString();
-      const again = await sb(
-        "/rest/v1/orders?select=id,ref&raw-%3E%3Ededupe_key=eq." +
-          encodeURIComponent(key) +
-          "&created_at=gte." +
-          encodeURIComponent(since2) +
-          "&order=created_at.desc&limit=1"
-      ).catch(() => null);
-      if (again && again[0] && again[0].id) {
-        return { id: again[0].id, ref: again[0].ref || "", reused: true };
-      }
-      row.ref = randomRef();
-      usedRef = row.ref;
-      saved = await sb("/rest/v1/orders?select=id,ref", {
-        method: "POST",
-        body: JSON.stringify(row),
-        headers: { prefer: "return=representation" },
-        timeoutMs: 3000,
-      });
-    } else {
-      throw e;
-    }
-  }
 
-  const orderId = saved && saved[0] && saved[0].id;
-  if (!orderId) return null;
+  try {
+    const saved = await insert();
+    const id = saved && saved[0] && saved[0].id;
+    if (!id) return null;
+    return { id, ref: saved[0].ref || row.ref, reused: false };
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (!/409|duplicate|23505/i.test(msg)) throw e;
+
+    // ٤٠٩: يا إما نفس المفتاح اتحفظ قبل كده، يا إما تصادم في رقم الطلب.
+    if (idemKey) {
+      const found = await sb(
+        "/rest/v1/orders?select=id,ref&raw-%3E%3Eidempotency_key=eq." +
+          encodeURIComponent(idemKey) +
+          "&limit=1",
+        { timeoutMs: 2000 }
+      ).catch(() => null);
+      if (found && found[0] && found[0].id) {
+        return { id: found[0].id, ref: found[0].ref || "", reused: true };
+      }
+    }
+    row.ref = randomRef();
+    const retry = await insert();
+    const id = retry && retry[0] && retry[0].id;
+    if (!id) return null;
+    return { id, ref: retry[0].ref || row.ref, reused: false };
+  }
+}
+
+/* سطور الأصناف — استدعاء واحد، بيشتغل بالتوازي مع إرسال الإشعار. */
+async function saveOrderItems(orderId, lines) {
+  if (!SB_URL || !SB_KEY || !orderId) return;
   try {
     await sb("/rest/v1/order_items", {
       method: "POST",
       body: JSON.stringify(
-        order.lines.map((l) => ({
-          order_id: orderId,
-          item_id: l.id || null,
-          name: l.name,
-          price: l.price,
-          qty: l.qty,
-        }))
+        lines.map((l) => ({ order_id: orderId, item_id: l.id || null, name: l.name, price: l.price, qty: l.qty }))
       ),
+      timeoutMs: 3000,
     });
   } catch (e) {
     // الطلب نفسه محفوظ؛ سطور الأصناف بس هي اللي فشلت
     console.log(JSON.stringify({ kz_order_items_failed: String((e && e.message) || e) }));
   }
-  return { id: orderId, ref: usedRef, reused: false };
 }
 
 const hits = new Map();
@@ -248,25 +242,6 @@ function stamp() {
 }
 
 const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-
-/* نافذة التكرار: نفس الطلب من نفس الموبايل خلال ٢٠ دقيقة = نفس الطلب،
-   مش طلب جديد. المفتاح بيتحسب من محتوى الطلب، والفحص بيتم على وقت الحفظ
-   نفسه (created_at) عشان النافذة تبقى ٢٠ دقيقة بالظبط من غير ما تتأثر
-   بحدود الساعة أو بتقسيم الوقت. */
-const DEDUPE_WINDOW_MS = 20 * 60 * 1000;
-
-function dedupeKey(order) {
-  const basis = [
-    order.phone,
-    order.mode,
-    order.branch,
-    order.address,
-    order.notes,
-    order.total,
-    order.lines.map((l) => l.qty + "x" + l.name + "@" + l.price).join(","),
-  ].join("|");
-  return crypto.createHash("sha256").update(basis).digest("hex").slice(0, 40);
-}
 
 function randomRef() {
   let s = "";
@@ -556,6 +531,12 @@ module.exports = async function handler(req, res) {
       return;
     }
   }
+  // فيرسل بيفك الـJSON قبل ما الفانكشن تشوفه، فالفحص لازم يبقى على الجسم
+  // بعد التحويل لكائن، مش على raw.length.
+  if (raw && typeof raw === "object" && Buffer.byteLength(JSON.stringify(raw), "utf8") > MAX_BODY) {
+    res.status(413).json({ ok: false, error: "too_large" });
+    return;
+  }
   if (!raw || typeof raw !== "object") {
     res.status(400).json({ ok: false, error: "bad_body" });
     return;
@@ -569,9 +550,18 @@ module.exports = async function handler(req, res) {
 
   let priced = null;
   try {
-    priced = await priceFromDb(order);
+    priced = await priceFromDb(order, false);
   } catch (e) {
     console.log(JSON.stringify({ kz_pricing_failed: String((e && e.message) || e) }));
+  }
+  if (priced && priced.unavailable && priced.unavailable.length) {
+    // ممكن الكاش قديم وصنف جديد اتضاف: تحديث واحد قبل ما نرفض الطلب
+    try {
+      const fresh = await priceFromDb(order, true);
+      if (fresh && !(fresh.unavailable && fresh.unavailable.length)) priced = fresh;
+    } catch (e) {
+      console.log(JSON.stringify({ kz_pricing_refresh_failed: String((e && e.message) || e) }));
+    }
   }
   if (priced && priced.unavailable && priced.unavailable.length) {
     const list = priced.unavailable.join("، ");
@@ -617,20 +607,34 @@ module.exports = async function handler(req, res) {
     console.log(JSON.stringify({ kz_pricing_db_unavailable: true, client_total: order.total }));
   }
 
-  const key = dedupeKey(order);
+  // مفتاح التكرار من الواجهة: نفس المفتاح = نفس الطلب. لو مفيش مفتاح
+  // (صفحة قديمة)، بنكمل من غيره والمفتاح يبقى null.
+  const idemKey = clean(raw.idempotency_key, 64) || null;
 
   // الحفظ الأول: الطلب يبقى محفوظ في الداتابيز قبل أي محاولة إرسال.
   // الإرسال (واتساب/تليجرام) ممكن ياخد ثواني أو يفشل، ومينفعش يفشل الطلب نفسه.
   let savedOrder = null;
   let saveError = null;
   try {
-    savedOrder = await saveOrder(order, key, null);
+    savedOrder = await saveOrder(order, idemKey);
   } catch (e) {
     saveError = String((e && e.message) || e);
   }
   const saved = Boolean(savedOrder && savedOrder.id);
+  const duplicate = Boolean(savedOrder && savedOrder.reused);
   const id = (savedOrder && savedOrder.ref) || randomRef();
+
+  // تكرار بنفس المفتاح: مفيش أوردر جديد، ومفيش إشعار تاني.
+  if (duplicate) {
+    console.log(JSON.stringify({ kz_duplicate: { id, order_id: savedOrder.id, key: idemKey, at: stamp() } }));
+    res.status(200).json({ ok: true, id, ref: id, order_id: savedOrder.id, saved: true, notified: false, via: null, duplicate: true });
+    return;
+  }
+
   const text = buildText(order, id);
+
+  // سطور الأصناف بتمشي بالتوازي مع إرسال الإشعار، مش وراه.
+  const itemsP = saved ? saveOrderItems(savedOrder.id, order.lines) : Promise.resolve(null);
 
   const primaryIsTelegram = TRANSPORT === "telegram";
   let primary;
@@ -654,6 +658,8 @@ module.exports = async function handler(req, res) {
   }
 
   const delivered = primary.ok || Boolean(fallback && fallback.ok);
+
+  await itemsP;
 
   const orderId = savedOrder ? savedOrder.id : null;
   const via = primary.ok ? primary.channel : fallback && fallback.ok ? fallback.channel : null;
@@ -703,7 +709,7 @@ module.exports = async function handler(req, res) {
     saved,
     notified: delivered,
     via,
-    duplicate: Boolean(savedOrder && savedOrder.reused),
+    duplicate,
     message: ok
       ? undefined
       : "الطلب ما وصلش. جرب تاني، أو كلمنا على " + HOTLINE + " ونعملك الطلب على التليفون.",
